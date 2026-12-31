@@ -6,7 +6,9 @@ use ratatui::widgets::{List, ListItem, ListState};
 use ratatui::Frame;
 
 use crate::config::FsType;
-use crate::ui::{base_layout, centered_fixed, content_block, draw_footer, draw_header, highlight_style};
+use crate::ui::{
+    base_layout, centered_fixed, content_block, draw_footer, draw_header, highlight_style,
+};
 
 use super::StepResult;
 

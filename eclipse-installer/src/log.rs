@@ -1,5 +1,6 @@
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::process::Output;
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
@@ -16,7 +17,10 @@ impl Logger {
             .create(true)
             .write(true)
             .truncate(true)
+            .mode(0o600)
             .open(path)?;
+        // Tighten permissions if the log file already existed.
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
         let logger = Logger {
             file: Mutex::new(BufWriter::new(file)),
         };
@@ -46,6 +50,7 @@ pub fn log(msg: &str) {
 }
 
 /// Log stdout and stderr from a child process.
+/// Callers must not use this for commands whose output contains secrets.
 pub fn log_output(cmd: &str, output: &Output) {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);

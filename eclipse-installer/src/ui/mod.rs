@@ -6,10 +6,6 @@ use ratatui::Frame;
 
 use crate::config::BACKTITLE;
 
-pub fn base_style() -> Style {
-    Style::default().fg(Color::White).bg(Color::Black)
-}
-
 pub fn highlight_style() -> Style {
     Style::default()
         .fg(Color::Black)
@@ -30,9 +26,7 @@ pub fn warning_style() -> Style {
 }
 
 pub fn error_style() -> Style {
-    Style::default()
-        .fg(Color::Red)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
 }
 
 /// Splits the frame into header (1 line), content (flexible), footer (1 line).
@@ -71,26 +65,6 @@ pub fn draw_footer(frame: &mut Frame, area: Rect, hints: &str) {
     frame.render_widget(footer, area);
 }
 
-/// Creates a centered rectangle of the given percentage width and height.
-pub fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let vert = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(area);
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(vert[1])[1]
-}
-
 /// Creates a centered rectangle with fixed dimensions, clamped to the available area.
 pub fn centered_fixed(width: u16, height: u16, area: Rect) -> Rect {
     let w = width.min(area.width);
@@ -105,8 +79,5 @@ pub fn content_block(title: &str) -> Block<'_> {
     Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan))
-        .title(Span::styled(
-            format!(" {} ", title),
-            title_style(),
-        ))
+        .title(Span::styled(format!(" {} ", title), title_style()))
 }

@@ -13,3 +13,4 @@ ratatui = "0.30"
 crossterm = "0.29"
 nix = { version = "0.32", features = ["mount", "signal", "user", "fs"] }
 regex = "1"
+zeroize = { version = "1", features = ["alloc"] }

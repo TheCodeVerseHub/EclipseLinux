@@ -6,7 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use this form for documentation fixes or requests.
+        Use this form for documentation fixes or requests. Link related
+        organization policies where relevant.
 
   - type: textarea
     id: change
@@ -22,15 +23,35 @@ body:
       required: true
 
   - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: How should reviewers check the change (links, rendered page, command)?
+      placeholder: "Commands run or links checked"
+
+  - type: textarea
     id: context
     attributes:
       label: Additional context
       description: Links, screenshots, or related issues.
+
+  - type: dropdown
+    id: ai-assistance
+    attributes:
+      label: AI assistance disclosure
+      description: Follow AI_POLICY.md. Disclose substantive help in the description.
+      options:
+        - "No substantive AI assistance"
+        - "Substantive AI assistance used (disclosed in description)"
+    validations:
+      required: true
 
   - type: checkboxes
     id: checks
     attributes:
       label: Checks
       options:
-        - label: I searched for existing issues and didn’t find a duplicate.
+        - label: I searched for existing issues and didn't find a duplicate.
+          required: true
+        - label: I have read and verified the disclosure above and removed sensitive data.
           required: true

@@ -85,7 +85,10 @@ fn find_squashfs_source() -> Option<String> {
 fn install_signal_handlers() {
     unsafe {
         // SIGINT (Ctrl+C) and SIGTERM
-        for sig in &[nix::sys::signal::Signal::SIGINT, nix::sys::signal::Signal::SIGTERM] {
+        for sig in &[
+            nix::sys::signal::Signal::SIGINT,
+            nix::sys::signal::Signal::SIGTERM,
+        ] {
             let handler = nix::sys::signal::SigHandler::Handler(signal_handler);
             let action = nix::sys::signal::SigAction::new(
                 handler,
@@ -142,10 +145,8 @@ fn event_loop(
         if event::poll(Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
                 // Only handle key press events, ignore release/repeat
-                if key.kind == KeyEventKind::Press {
-                    if wizard.handle_input(key) {
-                        return Ok(());
-                    }
+                if key.kind == KeyEventKind::Press && wizard.handle_input(key) {
+                    return Ok(());
                 }
             }
         }

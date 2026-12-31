@@ -192,10 +192,3 @@ fn mounted_devices() -> Vec<String> {
         Err(_) => Vec::new(),
     }
 }
-
-impl DiskScreen {
-    /// Force a rescan next time draw is called.
-    pub fn invalidate(&mut self) {
-        self.scanned = false;
-    }
-}

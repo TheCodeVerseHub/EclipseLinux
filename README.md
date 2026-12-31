@@ -8,19 +8,46 @@ Eclipse is, in large part, a distribution built to run dynamod on real hardware:
 
 - Target architecture: `x86_64`
 - Base: Void Linux musl rootfs tarball + packages installed via `xbps` in a chroot
-- Init: [dynamod](https://github.com/sinisterMage/dynamod) (`dynamod-init` as PID 1 in both the initramfs and the real root)
+- Init: [dynamod](https://github.com/sinisterMage/dynamod) (`dynamod-init` as PID 1 in both the initramfs and the real root), pinned in [.dynamod-rev](.dynamod-rev)
 - Desktop: niri (Wayland) with Waybar, fuzzel, mako, alacritty, fish
 - Output: a hybrid live ISO with SquashFS rootfs and GRUB boot (BIOS + UEFI)
 
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — build, boot, installer, and service layout
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — setup, build flow, and conventions
+- [docs/TESTING.md](docs/TESTING.md) — CI checks, unit tests, and bounded QEMU smoke tests
+- [docs/RELEASING.md](docs/RELEASING.md) — versioning, release workflow, and signing
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common build, boot, and installer failures
+- [ROADMAP.md](ROADMAP.md) — gap inventory and M1–M7 milestones
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contribution workflow and where changes belong
+
+Organization-wide policies:
+
+- [Contributing](https://github.com/TheCodeVerseHub/.github/blob/main/CONTRIBUTING.md)
+- [AI policy](https://github.com/TheCodeVerseHub/.github/blob/main/AI_POLICY.md) and local [AI_POLICY.md](AI_POLICY.md)
+- [Code of Conduct](https://github.com/TheCodeVerseHub/.github/blob/main/CODE_OF_CONDUCT.md)
+- [Security](SECURITY.md) and organization [Security policy](https://github.com/TheCodeVerseHub/.github/blob/main/SECURITY.md)
+- [Support](https://github.com/TheCodeVerseHub/.github/blob/main/SUPPORT.md)
+- [Triage guide](https://github.com/TheCodeVerseHub/.github/blob/main/TRIAGE_GUIDE.md)
+- [Maintainers](MAINTAINERS.md) and organization [maintainer guide](https://github.com/TheCodeVerseHub/.github/blob/main/MAINTAINER_GUIDE.md)
+
 ## Repository layout
 
-- `Makefile` — main entrypoints (`make iso`, `make test-qemu`, etc.)
-- `scripts/build-rootfs.sh` — builds `build/rootfs` from a Void musl rootfs tarball, installs the dynamod binaries and service configs, and applies Eclipse branding
+- `Makefile` — main entrypoints (`make dynamod-fetch`, `make iso`, `make test-qemu-smoke`, etc.)
+- `VERSION` — single source for the Eclipse version string
+- `.dynamod-rev`, `.neomake-rev` — pinned upstream revisions
+- `config/checksums.sha256` — pinned SHA-256 values for external downloads
+- `scripts/build-rootfs.sh` — builds `build/rootfs` from a verified Void musl rootfs tarball, installs the dynamod binaries and service configs, applies Eclipse branding, and records `/etc/eclipse-build-info`
 - `scripts/build-iso.sh` — turns `build/rootfs` into `build/eclipse-linux-<version>.iso`, including the `dynamod-init` initramfs
-- `scripts/eclipse-install` — dialog-based installer that runs inside the live ISO (shell fallback)
-- `eclipse-installer/` — Rust/ratatui TUI installer, the preferred installer shipped on the ISO
-- `config/` — branding and boot config (`os-release`, `motd`, `issue`, `grub-live.cfg`) plus `config/skel/` desktop dotfiles
-- `dynamod/` — **not tracked here.** The init system source, cloned in locally (see [Prerequisites](#source-dependency-dynamod))
+- `scripts/eclipse-install` — dialog-based legacy installer (explicit recovery fallback only)
+- `eclipse-installer/` — Rust/ratatui TUI installer, the default installer shipped on the ISO
+- `scripts/eclipse-niri-session` — starts niri with a session D-Bus and seatd backend
+- `scripts/test-qemu-smoke.sh` — bounded headless QEMU boot smoke test
+- `config/` — templates for branding (`os-release.in`, `motd.in`, `issue.in`) and boot config (`grub-live.cfg`), plus `config/skel/` desktop dotfiles
+- `docs/` — development, testing, release, and troubleshooting notes
+- `.github/issue-drafts/` — actionable drafts for unresolved roadmap gaps
+- `dynamod/` — **not tracked here.** The init system source, checked out locally at the revision in `.dynamod-rev` (see [Prerequisites](#source-dependency-dynamod))
 
 ## The dynamod init system
 
@@ -55,7 +82,7 @@ The last three are the "systemd-mimic" layer: clean-room D-Bus services that exi
 
 `scripts/build-iso.sh` additionally copies `dynamod-init` into the live initramfs, so the same binary is PID 1 both before and after `switch_root`.
 
-Note that dynamod is installed by file copy, not as an `xbps` package — an installed Eclipse system therefore has no upgrade path for the init system. Closing that is tracked in the [roadmap](ROADMAP.md).
+Note that dynamod is installed by file copy, not as an `xbps` package — an installed Eclipse system therefore has no upgrade path for the init system. Closing that is tracked in the [roadmap](ROADMAP.md) and issue drafts.
 
 ### How Eclipse boots it
 
@@ -92,11 +119,13 @@ Eclipse takes `fsck`, `machine-id`, `fstab-mount`, `modules-load`, `bootmisc`, `
 | `remount-root-rw` | override — on the live ISO `/` is overlayfs, where `mount -o remount,rw /` fails with exit 32 even though the upperdir is writable. The Eclipse version treats an `overlay` fstype as success, which unblocks `machine-id`, dbus, and the niri dependency chain. |
 | `dbus` | override — creates `/run/dbus` before exec'ing `dbus-daemon --system --nofork`. |
 | `agetty-tty1` | override — uses Void's `agetty` from util-linux and orders after `udev-coldplug`. |
-| `agetty-ttyS0` | added — serial console getty, which is what `make test-qemu-serial` talks to. |
+| `agetty-ttyS0` | added — serial console getty, which is what `make test-qemu-serial` and the smoke test talk to. |
 | `NetworkManager` | added — desktop networking (Wi-Fi, VPN), after `dbus` and `udev-coldplug`. |
 | `seatd` | added — libseat provider for niri. Runs with `SEATD_VTBOUND=0`, because VT-bound seat activation never completes under QEMU/virtio and libseat then hangs after niri loads its config. |
 
 Eclipse uses `seatd` rather than `dynamod-logind` as niri's libseat backend (`LIBSEAT_BACKEND=seatd` is exported from `/etc/profile.d/eclipse-wayland.sh`); `dynamod-logind` is still installed and still owns `login1` on the bus.
+
+The system bus uses a default-deny configuration at `/etc/dbus-1/system.conf`. Per-interface rules come from `/usr/share/dbus-1/system.d/` (dynamod mimic daemons, NetworkManager, and other packages). Do not restore wildcard `own`, `send_destination`, or `eavesdrop` rules.
 
 ### Driving it on a running system
 
@@ -116,15 +145,15 @@ To add a service, drop a TOML file into `/etc/dynamod/services/` (or, to make it
 
 ### Source dependency: `dynamod/`
 
-The build expects a `dynamod/` directory at the repo root (see `Makefile` and the scripts). It is intentionally ignored by `.gitignore` and is **not** a git submodule, so you need to provide it locally:
+The build expects a `dynamod/` directory at the repo root (see `Makefile` and the scripts). It is intentionally ignored by `.gitignore` and is **not** a git submodule. The compatible revision is pinned in [.dynamod-rev](.dynamod-rev):
 
 ```sh
-git clone https://github.com/sinisterMage/dynamod.git dynamod
+make dynamod-fetch
 ```
 
-Building it needs Zig 0.15.2, a Rust toolchain with the `x86_64-unknown-linux-musl` target, and [`neomake`](https://github.com/sinisterMage/neomake) — `make dynamod` shells out to `neomake run all`. `shell.nix`, `Dockerfile.build`, and `.github/workflows/release.yml` all pin the same neomake revision; if you bump one, bump all three.
+The target clones or fetches that exact revision. `make dynamod` and `build-rootfs.sh` verify that `dynamod/` is a git checkout at the pinned commit before building. Use `ECLIPSE_ALLOW_UNVERIFIED_DYNAMOD=1` only for deliberate local experiments from a non-git tree.
 
-Because the clone is unpinned, two checkouts of Eclipse at the same commit can produce different ISOs. Pinning dynamod is a tracked roadmap item.
+Building it needs Zig 0.15.2, a Rust toolchain with the `x86_64-unknown-linux-musl` target, and [`neomake`](https://github.com/sinisterMage/neomake) — `make dynamod` shells out to `neomake run all`. The neomake revision is single-sourced in [.neomake-rev](.neomake-rev) and read by `shell.nix`, `Dockerfile`, `Dockerfile.build`, and CI.
 
 ### Host build dependencies
 
@@ -138,7 +167,7 @@ The ISO builder checks for these commands:
 - `mformat`, `mmd`, `mcopy` (from `mtools`)
 - `cpio`, `gzip`
 
-The rootfs builder also needs `tar` with xz support and either `wget` or `curl`.
+The rootfs builder also needs `sha256sum`, `tar` with xz support, `unzip`, host `git` for pin verification, and either `wget` or `curl`.
 
 Package hints (also printed by the scripts):
 
@@ -152,19 +181,28 @@ Package hints (also printed by the scripts):
 
 ## Quick start
 
+0) Check out the pinned dynamod revision:
+
+```sh
+make dynamod-fetch
+```
+
 1) Build dynamod — `dynamod-init` plus the Rust binaries (runs unprivileged):
 
 ```sh
 make dynamod
 ```
 
-2) Build the TUI installer (runs unprivileged):
+2) Build the Rust TUI installer (runs unprivileged):
 
 ```sh
 make installer
 ```
 
-`make rootfs` does **not** depend on this target. If the musl binary is missing, `build-rootfs.sh` silently falls back to installing the older `scripts/eclipse-install` shell installer instead, so build it explicitly before the rootfs.
+`make rootfs` now depends on this target. If the musl binary is missing,
+`build-rootfs.sh` fails with instructions instead of silently falling back to
+the legacy shell installer. Use `ECLIPSE_ALLOW_SHELL_INSTALLER=1` only when you
+deliberately want `scripts/eclipse-install`.
 
 3) Build the root filesystem (invokes `sudo` internally):
 
@@ -182,6 +220,9 @@ The ISO is written to:
 
 - `build/eclipse-linux-<ECLIPSE_VERSION>.iso`
 
+The version comes from [VERSION](VERSION) unless overridden. The rootfs also
+records build metadata in `/etc/eclipse-build-info`.
+
 ## Testing in QEMU
 
 After `make iso`:
@@ -189,8 +230,12 @@ After `make iso`:
 ```sh
 make test-qemu          # graphical
 make test-qemu-serial   # serial console
+make test-qemu-smoke    # bounded headless boot + dynamodctl tree check
 make test-qemu-install  # boots with a blank qcow2 disk
 ```
+
+Use disposable QEMU disks only. See [docs/TESTING.md](docs/TESTING.md) for
+CI checks, timeouts, and what is not covered yet.
 
 ## Writing to a USB drive
 
@@ -204,9 +249,14 @@ sudo dd if=build/eclipse-linux-<version>.iso of=/dev/sdX bs=4M status=progress o
 
 Environment variables used by the scripts:
 
-- `ECLIPSE_VERSION` — ISO filename version string (default `0.1.0`)
-- `VOID_DATE` — Void rootfs tarball date stamp (default `20250202`)
+- `ECLIPSE_VERSION` — version string for ISO filename, `os-release`, `motd`, `issue`, and build info (default: contents of `VERSION`)
+- `VOID_DATE` — Void rootfs tarball date stamp; `20250202` is resolved as the preferred date against the mirror index. If it is unavailable the build fails and lists available dates.
+- `VOID_SHA256` — checksum override for an explicitly requested Void date not yet in `config/checksums.sha256`
 - `ECLIPSE_STRIP_FIRMWARE` — set to `1` to drop `/usr/lib/firmware` for a much smaller ISO. Default `0` (firmware kept, so KMS and niri work on real hardware).
+- `ECLIPSE_ALLOW_SHELL_INSTALLER` — set to `1` to explicitly allow the legacy shell installer when the Rust binary is missing. Default `0` (fail).
+- `ECLIPSE_ALLOW_UNVERIFIED_DYNAMOD` — set to `1` to allow a non-git `dynamod/` tree whose revision cannot be checked. Not for releases.
+
+All external downloads (Void rootfs, Nerd Fonts, Bibata cursor theme) are verified against `config/checksums.sha256`, including cached files. A mismatch fails the build.
 
 Examples:
 
@@ -214,6 +264,7 @@ Examples:
 ECLIPSE_VERSION=0.2.0 make iso
 VOID_DATE=20250202 make rootfs
 ECLIPSE_STRIP_FIRMWARE=1 make rootfs   # VM-only / console-oriented image
+ECLIPSE_ALLOW_SHELL_INSTALLER=1 make rootfs  # explicit legacy fallback
 ```
 
 ## Notes
@@ -221,6 +272,8 @@ ECLIPSE_STRIP_FIRMWARE=1 make rootfs   # VM-only / console-oriented image
 - `make dynamod` should **not** be run under `sudo` (it builds as the current user).
 - `scripts/build-rootfs.sh` strips most locales and all man/info pages to shrink the live ISO. Firmware is kept by default; set `ECLIPSE_STRIP_FIRMWARE=1` to remove it, which will break Wi‑Fi and many GPUs.
 - The live environment has an **empty root password** by design. Don't leave a live session exposed on an untrusted network.
+- The Rust installer writes a mode `0600` log at `/tmp/eclipse-install.log`, redacts sensitive command output, and cleans up mounts on failure.
+- Known limitations include Secure Boot support, desktop audio startup, package repositories, encryption, dual boot, and ARM support; see [ROADMAP.md](ROADMAP.md) and [.github/issue-drafts/](.github/issue-drafts/).
 
 ## License
 

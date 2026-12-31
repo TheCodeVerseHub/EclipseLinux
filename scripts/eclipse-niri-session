@@ -4,9 +4,11 @@
 
 export LIBSEAT_BACKEND=seatd
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-if ! mkdir -m 0700 -p "$XDG_RUNTIME_DIR" 2>/dev/null; then
-	export XDG_RUNTIME_DIR="/tmp/eclipse-runtime-$(id -u)"
-	mkdir -m 0700 -p "$XDG_RUNTIME_DIR"
+if ! mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null || ! chmod 0700 "$XDG_RUNTIME_DIR" 2>/dev/null; then
+	XDG_RUNTIME_DIR="/tmp/eclipse-runtime-$(id -u)"
+	export XDG_RUNTIME_DIR
+	mkdir -p "$XDG_RUNTIME_DIR"
+	chmod 0700 "$XDG_RUNTIME_DIR"
 fi
 
 # Mesa: ensure DRI drivers resolve (musl/live); avoid llvmpipe being picked for virtio

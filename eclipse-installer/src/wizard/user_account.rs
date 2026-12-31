@@ -6,6 +6,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
+use zeroize::Zeroize;
 
 use crate::ui::{
     base_layout, centered_fixed, content_block, draw_footer, draw_header, error_style,
@@ -32,6 +33,12 @@ pub struct UserAccountScreen {
     error_msg: String,
 }
 
+impl Drop for UserAccountScreen {
+    fn drop(&mut self) {
+        self.clear_passwords();
+    }
+}
+
 impl UserAccountScreen {
     pub fn new() -> Self {
         Self {
@@ -41,6 +48,11 @@ impl UserAccountScreen {
             phase: Phase::Username,
             error_msg: String::new(),
         }
+    }
+
+    fn clear_passwords(&mut self) {
+        self.pass1.zeroize();
+        self.pass2.zeroize();
     }
 
     pub fn username(&self) -> String {
@@ -95,16 +107,12 @@ impl UserAccountScreen {
             }
             Phase::UsernameError => {
                 draw_footer(frame, footer, " [Enter] Try again ");
-                let msg = Paragraph::new(Line::from(Span::styled(
-                    &self.error_msg,
-                    error_style(),
-                )));
+                let msg = Paragraph::new(Line::from(Span::styled(&self.error_msg, error_style())));
                 frame.render_widget(msg, rows[2]);
             }
             Phase::Password => {
                 draw_footer(frame, footer, " [Enter] Confirm  [Esc] Back to username ");
-                let prompt =
-                    Paragraph::new(format!("Enter password for {}:", self.user_input));
+                let prompt = Paragraph::new(format!("Enter password for {}:", self.user_input));
                 frame.render_widget(prompt, rows[1]);
                 let masked = "*".repeat(self.pass1.len()) + "_";
                 let input = Paragraph::new(Line::from(vec![
@@ -115,8 +123,7 @@ impl UserAccountScreen {
             }
             Phase::PasswordConfirm => {
                 draw_footer(frame, footer, " [Enter] Confirm  [Esc] Re-enter ");
-                let prompt =
-                    Paragraph::new(format!("Confirm password for {}:", self.user_input));
+                let prompt = Paragraph::new(format!("Confirm password for {}:", self.user_input));
                 frame.render_widget(prompt, rows[1]);
                 let masked = "*".repeat(self.pass2.len()) + "_";
                 let input = Paragraph::new(Line::from(vec![
@@ -132,7 +139,10 @@ impl UserAccountScreen {
                     " [y] Continue without password  [n] Go back ",
                 );
                 let warn = Paragraph::new(Line::from(Span::styled(
-                    format!("No password set for {}. Continue?", self.user_input),
+                    format!(
+                        "WARNING: {} will have NO password. Anyone with local access can log in.",
+                        self.user_input
+                    ),
                     warning_style(),
                 )));
                 frame.render_widget(warn, rows[1]);
@@ -196,7 +206,7 @@ impl UserAccountScreen {
                     StepResult::Continue
                 }
                 KeyCode::Esc => {
-                    self.pass1.clear();
+                    self.clear_passwords();
                     self.phase = Phase::Username;
                     StepResult::Continue
                 }
@@ -220,7 +230,7 @@ impl UserAccountScreen {
                     }
                 }
                 KeyCode::Esc => {
-                    self.pass2.clear();
+                    self.clear_passwords();
                     self.phase = Phase::Password;
                     StepResult::Continue
                 }
@@ -244,8 +254,7 @@ impl UserAccountScreen {
             },
             Phase::PasswordMismatch => match key.code {
                 KeyCode::Enter | KeyCode::Esc => {
-                    self.pass1.clear();
-                    self.pass2.clear();
+                    self.clear_passwords();
                     self.phase = Phase::Password;
                     StepResult::Continue
                 }

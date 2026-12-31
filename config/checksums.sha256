@@ -1,0 +1,7 @@
+# Pinned SHA-256 checksums for external downloads used by scripts/build-rootfs.sh.
+# Update a line only after verifying the upstream release and recording the change.
+27b2945ea7e2ca2a6ab123ce6f284b255adea2182820da25483d700ffe16e7c2  void-x86_64-musl-ROOTFS-20250202.tar.xz
+76f05ff3ace48a464a6ca57977998784ff7bdbb65a6d915d7e401cd3927c493c  JetBrainsMono.zip
+7cc4ffd8f7a1fc914cdab7b149808298165ff7a7f40e40d82dea9ebe41e8ca0b  FiraCode.zip
+84a4e9d0bc8b5f55c0476d82ab73f36315a16171a4d06bf5270fd604c7103c9f  RobotoMono.zip
+7d3495864e5bbef02f5e77de760b2905903b63c71495a78ef6306d19a3b556d8  Bibata-Modern-Classic.tar.xz

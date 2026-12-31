@@ -9,10 +9,17 @@
 #   sudo scripts/build-rootfs.sh [build-dir]
 #
 # Environment:
-#   VOID_DATE       - Void rootfs tarball date stamp (default: 20250202)
-#   ECLIPSE_VERSION - Version string (default: 0.1.0)
+#   ECLIPSE_VERSION        - Version string (default: contents of VERSION)
+#   VOID_DATE              - Void rootfs tarball date stamp. If unset, the pinned
+#                            preferred date is resolved against the mirror index.
+#   VOID_SHA256            - Override the pinned Void tarball checksum.
 #   ECLIPSE_STRIP_FIRMWARE - If set to 1, remove /usr/lib/firmware for a smaller ISO
 #                            (breaks many GPUs/Wi‑Fi). Default: keep firmware for Wayland/KMS.
+#   ECLIPSE_ALLOW_SHELL_INSTALLER - Set to 1 to explicitly allow the legacy
+#                            scripts/eclipse-install fallback when the Rust
+#                            installer binary is missing. Default: fail.
+#   ECLIPSE_ALLOW_UNVERIFIED_DYNAMOD - Set to 1 to allow a dynamod/ tree that is
+#                            not a git checkout (revision cannot be verified).
 
 set -e
 
@@ -21,16 +28,37 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="${1:-$PROJECT_ROOT/build}"
 ROOTFS="$BUILD_DIR/rootfs"
 CACHE_DIR="$BUILD_DIR/.cache"
+CHECKSUM_FILE="$PROJECT_ROOT/config/checksums.sha256"
+DYNAMOD_REF_FILE="$PROJECT_ROOT/.dynamod-rev"
 
-VOID_DATE="${VOID_DATE:-20250202}"
 VOID_ARCH="x86_64"
 VOID_LIBC="musl"
-VOID_MIRROR="https://repo-default.voidlinux.org/live/current"
-VOID_ROOTFS="void-${VOID_ARCH}-${VOID_LIBC}-ROOTFS-${VOID_DATE}.tar.xz"
-VOID_URL="${VOID_MIRROR}/${VOID_ROOTFS}"
+VOID_MIRROR="${VOID_MIRROR:-https://repo-default.voidlinux.org/live/current}"
+VOID_PREFERRED_DATE="20250202"
+VOID_DATE="${VOID_DATE:-}"
+VOID_SHA256="${VOID_SHA256:-}"
 
-ECLIPSE_VERSION="${ECLIPSE_VERSION:-0.1.0}"
+if [ -z "${ECLIPSE_VERSION:-}" ]; then
+    if [ ! -f "$PROJECT_ROOT/VERSION" ]; then
+        echo "ERROR: $PROJECT_ROOT/VERSION is missing and ECLIPSE_VERSION is not set." >&2
+        exit 1
+    fi
+    ECLIPSE_VERSION="$(tr -d '[:space:]' < "$PROJECT_ROOT/VERSION")"
+fi
+case "$ECLIPSE_VERSION" in
+    ""|*[!0-9A-Za-z._+-]*)
+        echo "ERROR: Invalid ECLIPSE_VERSION '$ECLIPSE_VERSION'. Use letters, digits, '.', '_', '+' or '-'." >&2
+        exit 1
+        ;;
+esac
 ECLIPSE_STRIP_FIRMWARE="${ECLIPSE_STRIP_FIRMWARE:-0}"
+ECLIPSE_ALLOW_SHELL_INSTALLER="${ECLIPSE_ALLOW_SHELL_INSTALLER:-0}"
+
+if [ ! -f "$DYNAMOD_REF_FILE" ]; then
+    echo "ERROR: $DYNAMOD_REF_FILE is missing." >&2
+    exit 1
+fi
+DYNAMOD_REF="$(tr -d '[:space:]' < "$DYNAMOD_REF_FILE")"
 
 DYNAMOD_DIR="$PROJECT_ROOT/dynamod"
 ZIG_OUT="$DYNAMOD_DIR/zig/zig-out/bin"
@@ -41,16 +69,110 @@ else
 fi)"
 
 # ============================================================
+# Helpers
+# ============================================================
+checksum_for() {
+    awk -v f="$1" '$2 == f { print $1; exit }' "$CHECKSUM_FILE"
+}
+
+verify_sha256() {
+    _file="$1"
+    _expected="$2"
+    _label="$3"
+    if [ -z "$_expected" ]; then
+        echo "ERROR: No pinned SHA-256 for $_label. Add it to config/checksums.sha256." >&2
+        exit 1
+    fi
+    _actual="$(sha256sum "$_file" | awk '{ print $1 }')"
+    if [ "$_actual" != "$_expected" ]; then
+        echo "ERROR: SHA-256 mismatch for $_label ($_file)" >&2
+        echo "  expected: $_expected" >&2
+        echo "  actual:   $_actual" >&2
+        echo "  Refusing to continue with an unverified download." >&2
+        exit 1
+    fi
+    echo "  Verified $_label: $_actual"
+}
+
+fetch_url() {
+    _url="$1"
+    _out="$2"
+    _tmp="${_out}.part"
+    rm -f "$_tmp"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 -o "$_tmp" "$_url" || {
+            rm -f "$_tmp"
+            echo "ERROR: Download failed: $_url" >&2
+            exit 1
+        }
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q --tries=3 -O "$_tmp" "$_url" || {
+            rm -f "$_tmp"
+            echo "ERROR: Download failed: $_url" >&2
+            exit 1
+        }
+    else
+        echo "ERROR: wget or curl required" >&2
+        exit 1
+    fi
+    mv "$_tmp" "$_out"
+}
+
+download_verified() {
+    _url="$1"
+    _dest="$2"
+    _expected="$3"
+    _label="$4"
+    if [ -f "$_dest" ]; then
+        verify_sha256 "$_dest" "$_expected" "$_label (cached)"
+        return 0
+    fi
+    echo "  Downloading $_label..."
+    echo "    URL: $_url"
+    fetch_url "$_url" "${_dest}.download"
+    verify_sha256 "${_dest}.download" "$_expected" "$_label"
+    mv "${_dest}.download" "$_dest"
+}
+
+print_available_dates() {
+    if [ -z "$AVAILABLE_DATES" ]; then
+        echo "  (no x86_64 musl rootfs tarballs found at $VOID_MIRROR/)"
+    else
+        printf '%s\n' "$AVAILABLE_DATES" | sed 's/^/  /'
+    fi
+}
+
+render_template() {
+    sed "s|@ECLIPSE_VERSION@|${ECLIPSE_VERSION}|g" "$1" > "$2"
+}
+
+# ============================================================
 # Checks
 # ============================================================
 echo "=== Eclipse Linux Rootfs Builder ==="
 echo "Output:  $ROOTFS"
 echo "Version: $ECLIPSE_VERSION"
+echo "dynamod: $DYNAMOD_REF"
 echo ""
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: This script requires root (for chroot, mount)."
     echo "  Run: sudo $0 $*"
+    exit 1
+fi
+
+if [ ! -f "$CHECKSUM_FILE" ]; then
+    echo "ERROR: $CHECKSUM_FILE is missing." >&2
+    exit 1
+fi
+for cmd in sha256sum tar unzip git; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "ERROR: $cmd is required." >&2
+        exit 1
+    fi
+done
+if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+    echo "ERROR: wget or curl required" >&2
     exit 1
 fi
 
@@ -64,33 +186,82 @@ for bin in "$ZIG_OUT/dynamod-init" \
     fi
 done
 
-# ============================================================
-# Download Void rootfs
-# ============================================================
-mkdir -p "$CACHE_DIR"
-if [ ! -f "$CACHE_DIR/$VOID_ROOTFS" ]; then
-    echo "Downloading Void Linux rootfs ($VOID_ROOTFS)..."
-    echo "  URL: $VOID_URL"
-    if command -v wget >/dev/null 2>&1; then
-        wget -q --show-progress -O "$CACHE_DIR/$VOID_ROOTFS.part" "$VOID_URL" || {
-            rm -f "$CACHE_DIR/$VOID_ROOTFS.part"
-            echo "ERROR: Download failed. Check VOID_DATE=$VOID_DATE against"
-            echo "  https://repo-default.voidlinux.org/live/current/"
-            exit 1
-        }
-    elif command -v curl >/dev/null 2>&1; then
-        curl -fL --progress-bar -o "$CACHE_DIR/$VOID_ROOTFS.part" "$VOID_URL" || {
-            rm -f "$CACHE_DIR/$VOID_ROOTFS.part"
-            echo "ERROR: Download failed. Check VOID_DATE=$VOID_DATE against"
-            echo "  https://repo-default.voidlinux.org/live/current/"
-            exit 1
-        }
-    else
-        echo "ERROR: wget or curl required"
+if [ -d "$DYNAMOD_DIR/.git" ]; then
+    DYNAMOD_COMMIT="$(git -C "$DYNAMOD_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
+    if [ "$DYNAMOD_COMMIT" != "$DYNAMOD_REF" ]; then
+        echo "ERROR: dynamod is at $DYNAMOD_COMMIT, expected pinned $DYNAMOD_REF." >&2
+        echo "  Run 'make dynamod-fetch' to check out the pinned revision." >&2
         exit 1
     fi
-    mv "$CACHE_DIR/$VOID_ROOTFS.part" "$CACHE_DIR/$VOID_ROOTFS"
+elif [ "${ECLIPSE_ALLOW_UNVERIFIED_DYNAMOD:-0}" = "1" ]; then
+    DYNAMOD_COMMIT="unverified"
+    echo "WARNING: dynamod/ is not a git checkout; pinned revision $DYNAMOD_REF cannot be verified." >&2
+else
+    echo "ERROR: dynamod/ is not a git checkout; cannot verify pinned revision $DYNAMOD_REF." >&2
+    echo "  Run 'make dynamod-fetch', or set ECLIPSE_ALLOW_UNVERIFIED_DYNAMOD=1 to continue anyway." >&2
+    exit 1
 fi
+
+# ============================================================
+# Resolve Void rootfs date against the mirror index
+# ============================================================
+mkdir -p "$CACHE_DIR"
+echo "Resolving Void Linux rootfs date..."
+fetch_url "${VOID_MIRROR}/" "$CACHE_DIR/void-live-index.html"
+AVAILABLE_DATES="$(grep -oE "void-${VOID_ARCH}-${VOID_LIBC}-ROOTFS-[0-9]{8}\.tar\.xz" "$CACHE_DIR/void-live-index.html" \
+    | sed -E 's/^.*ROOTFS-([0-9]{8})\.tar\.xz$/\1/' \
+    | sort -u)"
+
+if [ -n "$VOID_DATE" ]; then
+    case "$VOID_DATE" in
+        [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+        *)
+            echo "ERROR: VOID_DATE=$VOID_DATE is not a YYYYMMDD date." >&2
+            exit 1
+            ;;
+    esac
+    if ! printf '%s\n' "$AVAILABLE_DATES" | grep -qx "$VOID_DATE"; then
+        echo "ERROR: VOID_DATE=$VOID_DATE is not available at $VOID_MIRROR/" >&2
+        echo "Available dates:" >&2
+        print_available_dates >&2
+        exit 1
+    fi
+    echo "Using requested Void rootfs date: $VOID_DATE"
+else
+    if printf '%s\n' "$AVAILABLE_DATES" | grep -qx "$VOID_PREFERRED_DATE"; then
+        VOID_DATE="$VOID_PREFERRED_DATE"
+        echo "Using preferred Void rootfs date: $VOID_DATE"
+    else
+        echo "ERROR: preferred Void rootfs date $VOID_PREFERRED_DATE is no longer available." >&2
+        echo "Available dates at $VOID_MIRROR/:" >&2
+        print_available_dates >&2
+        echo "Set VOID_DATE=<date> and provide/update its SHA-256 in config/checksums.sha256 (or VOID_SHA256)." >&2
+        exit 1
+    fi
+fi
+
+VOID_ROOTFS="void-${VOID_ARCH}-${VOID_LIBC}-ROOTFS-${VOID_DATE}.tar.xz"
+VOID_URL="${VOID_MIRROR}/${VOID_ROOTFS}"
+
+EXPECTED_VOID_SHA="$VOID_SHA256"
+if [ -z "$EXPECTED_VOID_SHA" ]; then
+    EXPECTED_VOID_SHA="$(checksum_for "$VOID_ROOTFS")"
+fi
+if [ -z "$EXPECTED_VOID_SHA" ]; then
+    echo "No pinned checksum for $VOID_ROOTFS; falling back to $VOID_MIRROR/sha256sum.txt" >&2
+    fetch_url "${VOID_MIRROR}/sha256sum.txt" "$CACHE_DIR/void-sha256sum.txt"
+    EXPECTED_VOID_SHA="$(awk -v f="$VOID_ROOTFS" '$1 == "SHA256" && $2 == "(" f ")" && $3 == "=" { print $4; exit }' "$CACHE_DIR/void-sha256sum.txt")"
+fi
+if [ -z "$EXPECTED_VOID_SHA" ]; then
+    echo "ERROR: No SHA-256 available for $VOID_ROOTFS." >&2
+    echo "  Add it to config/checksums.sha256 or set VOID_SHA256." >&2
+    exit 1
+fi
+
+# ============================================================
+# Download and verify Void rootfs
+# ============================================================
+download_verified "$VOID_URL" "$CACHE_DIR/$VOID_ROOTFS" "$EXPECTED_VOID_SHA" "Void rootfs ($VOID_ROOTFS)"
 
 # ============================================================
 # Extract rootfs
@@ -200,33 +371,27 @@ chroot "$ROOTFS" xbps-install -Sy -y \
     linux-firmware-network
 
 # ============================================================
-# Install Nerd Fonts and Bibata cursor theme
+# Install Nerd Fonts and Bibata cursor theme (versioned + checksum verified)
 # ============================================================
 echo "Installing Nerd Fonts..."
 NERD_FONTS_VER="v3.4.0"
 mkdir -p "$ROOTFS/usr/share/fonts/nerd-fonts"
 for font in JetBrainsMono FiraCode RobotoMono; do
-    if [ ! -f "$CACHE_DIR/${font}.zip" ]; then
-        echo "  Downloading ${font} Nerd Font..."
-        wget -q --show-progress -O "$CACHE_DIR/${font}.zip" \
-            "https://github.com/ryanoasis/nerd-fonts/releases/download/${NERD_FONTS_VER}/${font}.zip" || {
-            echo "WARNING: Failed to download ${font} Nerd Font, skipping."
-            continue
-        }
-    fi
-    unzip -qo "$CACHE_DIR/${font}.zip" -d "$ROOTFS/usr/share/fonts/nerd-fonts/" '*.ttf' 2>/dev/null || true
+    FONT_ARCHIVE="${font}.zip"
+    FONT_URL="https://github.com/ryanoasis/nerd-fonts/releases/download/${NERD_FONTS_VER}/${FONT_ARCHIVE}"
+    FONT_EXPECTED="$(checksum_for "$FONT_ARCHIVE")"
+    download_verified "$FONT_URL" "$CACHE_DIR/$FONT_ARCHIVE" "$FONT_EXPECTED" "$font Nerd Font"
+    unzip -qo "$CACHE_DIR/$FONT_ARCHIVE" -d "$ROOTFS/usr/share/fonts/nerd-fonts/" '*.ttf'
 done
 
 echo "Installing Bibata cursor theme..."
-if [ ! -f "$CACHE_DIR/Bibata-Modern-Classic.tar.xz" ]; then
-    wget -q --show-progress -O "$CACHE_DIR/Bibata-Modern-Classic.tar.xz" \
-        "https://github.com/ful1e5/Bibata_Cursor/releases/latest/download/Bibata-Modern-Classic.tar.xz" || {
-        echo "WARNING: Failed to download Bibata cursor theme, skipping."
-    }
-fi
-if [ -f "$CACHE_DIR/Bibata-Modern-Classic.tar.xz" ]; then
-    tar xJf "$CACHE_DIR/Bibata-Modern-Classic.tar.xz" -C "$ROOTFS/usr/share/icons/"
-fi
+BIBATA_VER="v2.0.7"
+BIBATA_ARCHIVE="Bibata-Modern-Classic.tar.xz"
+BIBATA_URL="https://github.com/ful1e5/Bibata_Cursor/releases/download/${BIBATA_VER}/${BIBATA_ARCHIVE}"
+BIBATA_EXPECTED="$(checksum_for "$BIBATA_ARCHIVE")"
+mkdir -p "$ROOTFS/usr/share/icons"
+download_verified "$BIBATA_URL" "$CACHE_DIR/$BIBATA_ARCHIVE" "$BIBATA_EXPECTED" "Bibata cursor theme"
+tar xJf "$CACHE_DIR/$BIBATA_ARCHIVE" -C "$ROOTFS/usr/share/icons/"
 
 # ============================================================
 # Install dynamod binaries
@@ -415,7 +580,10 @@ stop-signal = "SIGTERM"
 stop-timeout = "5s"
 SEATD
 
-# Permissive D-Bus system.conf for dynamod mimic daemons
+# Default-deny D-Bus system.conf.
+# Name ownership and method calls are granted only by per-interface policy
+# files from dynamod (/usr/share/dbus-1/system.d), NetworkManager, and other
+# packages. Do not restore wildcard own/send or eavesdrop rules.
 mkdir -p "$ROOTFS/etc/dbus-1"
 cat > "$ROOTFS/etc/dbus-1/system.conf" <<'DBUSCONF'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
@@ -425,11 +593,27 @@ cat > "$ROOTFS/etc/dbus-1/system.conf" <<'DBUSCONF'
   <listen>unix:path=/run/dbus/system_bus_socket</listen>
   <auth>EXTERNAL</auth>
   <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-    <allow send_type="method_call"/>
+    <!-- All users can connect to the system bus. -->
+    <allow user="*"/>
+    <!-- Name ownership and method calls must be granted explicitly. -->
+    <deny own="*"/>
+    <deny send_type="method_call"/>
+    <!-- Signals and replies are allowed by default. -->
     <allow send_type="signal"/>
+    <allow send_requested_reply="true" send_type="method_return"/>
+    <allow send_requested_reply="true" send_type="error"/>
+    <!-- Receiving is allowed; eavesdropping is denied below. -->
+    <allow receive_type="method_call"/>
+    <allow receive_type="method_return"/>
+    <allow receive_type="error"/>
+    <allow receive_type="signal"/>
+    <!-- Allow talking to the bus daemon itself. -->
+    <allow send_destination="org.freedesktop.DBus"/>
+    <deny send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="UpdateActivationEnvironment"/>
+    <deny send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="StartServiceByName"/>
+    <deny send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="ListActivatableNames"/>
+    <deny send_destination="org.freedesktop.DBus" eavesdrop="true"/>
+    <deny eavesdrop="true"/>
   </policy>
   <includedir>system.d</includedir>
   <includedir>/usr/share/dbus-1/system.d</includedir>
@@ -473,10 +657,11 @@ chmod 440 "$ROOTFS/etc/sudoers.d/wheel"
 # ============================================================
 echo "Configuring Eclipse Linux..."
 
-# Branding
-cp "$PROJECT_ROOT/config/os-release" "$ROOTFS/etc/os-release"
-cp "$PROJECT_ROOT/config/motd"       "$ROOTFS/etc/motd"
-cp "$PROJECT_ROOT/config/issue"      "$ROOTFS/etc/issue"
+# Branding (rendered from templates so VERSION is the single source)
+render_template "$PROJECT_ROOT/config/os-release.in" "$ROOTFS/etc/os-release"
+render_template "$PROJECT_ROOT/config/motd.in"      "$ROOTFS/etc/motd"
+render_template "$PROJECT_ROOT/config/issue.in"     "$ROOTFS/etc/issue"
+chmod 644 "$ROOTFS/etc/os-release" "$ROOTFS/etc/motd" "$ROOTFS/etc/issue"
 
 echo "eclipse" > "$ROOTFS/etc/hostname"
 cat > "$ROOTFS/etc/hosts" <<'HOSTS'
@@ -514,16 +699,37 @@ touch "$ROOTFS/etc/modules" "$ROOTFS/etc/sysctl.conf"
 mkdir -p "$ROOTFS/etc/modules-load.d"
 printf '%s\n' 'virtio_gpu' > "$ROOTFS/etc/modules-load.d/eclipse-virtio-gpu.conf"
 
-# Install the GUI installer (built via `make installer`)
-# Falls back to the shell script if the musl binary hasn't been compiled yet.
+# Install the Rust TUI installer (built via `make installer`).
+# The legacy shell installer requires an explicit opt-in, never a silent fallback.
 INSTALLER_BIN="$PROJECT_ROOT/eclipse-installer/target/x86_64-unknown-linux-musl/release/eclipse-installer"
 if [ -f "$INSTALLER_BIN" ]; then
     install -Dm755 "$INSTALLER_BIN" "$ROOTFS/usr/bin/eclipse-install"
+    ECLIPSE_INSTALLER_KIND="rust"
 else
-    echo "WARNING: GUI installer binary not found, falling back to TUI script"
+    if [ "$ECLIPSE_ALLOW_SHELL_INSTALLER" != "1" ]; then
+        echo "ERROR: Rust installer binary not found at $INSTALLER_BIN" >&2
+        echo "  Run 'make installer' to build it." >&2
+        echo "  To use the legacy shell fallback explicitly, set ECLIPSE_ALLOW_SHELL_INSTALLER=1." >&2
+        exit 1
+    fi
+    echo "WARNING: ECLIPSE_ALLOW_SHELL_INSTALLER=1; installing the legacy shell fallback." >&2
     install -Dm755 "$PROJECT_ROOT/scripts/eclipse-install" "$ROOTFS/usr/bin/eclipse-install"
+    ECLIPSE_INSTALLER_KIND="shell-fallback"
 fi
 install -Dm755 "$PROJECT_ROOT/scripts/eclipse-niri-session" "$ROOTFS/usr/bin/eclipse-niri-session"
+
+# Reproducibility metadata recorded in the image.
+ECLIPSE_SOURCE_COMMIT="$(git -C "$PROJECT_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+cat > "$ROOTFS/etc/eclipse-build-info" <<BUILDINFO
+ECLIPSE_VERSION=$ECLIPSE_VERSION
+ECLIPSE_SOURCE_COMMIT=$ECLIPSE_SOURCE_COMMIT
+DYNAMOD_REF=$DYNAMOD_REF
+DYNAMOD_COMMIT=$DYNAMOD_COMMIT
+VOID_DATE=$VOID_DATE
+VOID_ROOTFS_SHA256=$EXPECTED_VOID_SHA
+ECLIPSE_INSTALLER=$ECLIPSE_INSTALLER_KIND
+BUILDINFO
+chmod 644 "$ROOTFS/etc/eclipse-build-info"
 
 # Wayland / niri: use seatd (not logind) for libseat
 cat > "$ROOTFS/etc/profile.d/eclipse-wayland.sh" <<'WAYLAND'

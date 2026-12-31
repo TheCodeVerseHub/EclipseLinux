@@ -1,8 +1,13 @@
 #!/bin/sh
-# Eclipse Linux TUI Installer
+# Eclipse Linux legacy shell installer (explicit recovery fallback).
 #
-# A dialog-based installer that guides the user through installing
-# Eclipse Linux from the live environment to a target disk.
+# The Rust/ratatui installer (eclipse-installer) is the default and only
+# installer shipped by a normal build. This dialog-based script is kept as a
+# recovery fallback and is installed only when the build sets
+# ECLIPSE_ALLOW_SHELL_INSTALLER=1 explicitly.
+#
+# Guides the user through installing Eclipse Linux from the live environment
+# to a target disk.
 #
 # Requires: dialog, parted, mkfs.*, rsync, grub-install, chroot
 
@@ -13,6 +18,18 @@ BACKTITLE="Eclipse Linux"
 SQUASHFS_MOUNT="/run/dynamod/live/squash"
 LOG="/tmp/eclipse-install.log"
 TARGET_MNT="/mnt/eclipse-target"
+
+# Return the kernel partition device name for a disk + partition number.
+# Devices whose name ends in a digit use a 'p' separator (nvme0n1p1, mmcblk0p1,
+# loop0p1, md0p1, dm-0p1); sdX/vdX names do not (sda1, vda1).
+partition_path() {
+    _disk="$1"
+    _num="$2"
+    case "$_disk" in
+        *[0-9]) printf '%sp%s\n' "$_disk" "$_num" ;;
+        *) printf '%s%s\n' "$_disk" "$_num" ;;
+    esac
+}
 
 # ============================================================
 # Helpers
@@ -30,10 +47,11 @@ log() {
 
 cleanup() {
     set +e
-    umount "$TARGET_MNT/boot/efi" 2>/dev/null
+    sync
     umount "$TARGET_MNT/proc"     2>/dev/null
     umount "$TARGET_MNT/dev"      2>/dev/null
     umount "$TARGET_MNT/sys"      2>/dev/null
+    umount "$TARGET_MNT/boot/efi" 2>/dev/null
     umount "$TARGET_MNT"          2>/dev/null
     set -e
 }
@@ -70,7 +88,8 @@ if [ ! -d "$SQUASHFS_MOUNT" ] || [ ! -f "$SQUASHFS_MOUNT/sbin/dynamod-init" ]; t
     fi
 fi
 
-> "$LOG"
+: > "$LOG"
+chmod 600 "$LOG" 2>/dev/null || true
 log "Eclipse Linux Installer started"
 log "Source: $SQUASHFS_MOUNT"
 
@@ -100,7 +119,9 @@ for dev in /sys/block/sd* /sys/block/vd* /sys/block/nvme*; do
     size_bytes=$(cat "$dev/size" 2>/dev/null || echo 0)
     size_gb=$(( size_bytes * 512 / 1073741824 ))
     [ "$size_gb" -lt 1 ] && continue
-    model=$(cat "$dev/device/model" 2>/dev/null | tr -s ' ' || echo "Unknown")
+    model=$(tr -s ' ' < "$dev/device/model" 2>/dev/null || echo "Unknown")
+    # Quoted pairs are intentionally interpreted by eval when passed to dialog.
+    # shellcheck disable=SC2089
     DISK_LIST="$DISK_LIST $devname \"${size_gb}GB - $model\" "
 done
 
@@ -108,6 +129,7 @@ if [ -z "$DISK_LIST" ]; then
     die "No suitable disks found."
 fi
 
+# shellcheck disable=SC2086,SC2090
 DISK=$(eval dialog --backtitle "\"$BACKTITLE\"" --title "\"Select Disk\"" \
     --menu "\"Choose a disk to install Eclipse Linux to.\nWARNING: All data on the selected disk will be erased.\"" \
     18 65 6 $DISK_LIST 3>&1 1>&2 2>&3) || exit 0
@@ -136,9 +158,9 @@ dialog --backtitle "$BACKTITLE" --title "Boot Mode" \
     --msgbox "Detected boot mode: $BOOT_MODE\n\n\
 The disk will be partitioned accordingly:\n\n\
 $(if $UEFI; then
-    echo "  GPT partition table\n  512MB EFI System Partition (FAT32)\n  Remaining space: root partition"
+    printf '%s\n' "  GPT partition table" "  512MB EFI System Partition (FAT32)" "  Remaining space: root partition"
 else
-    echo "  GPT partition table\n  2MB BIOS boot partition\n  Remaining space: root partition"
+    printf '%s\n' "  GPT partition table" "  2MB BIOS boot partition" "  Remaining space: root partition"
 fi)" 14 60
 
 log "Boot mode: $BOOT_MODE (UEFI=$UEFI)"
@@ -177,8 +199,12 @@ while true; do
         3>&1 1>&2 2>&3) || exit 0
 
     if [ -z "$PASS1" ]; then
-        dialog --backtitle "$BACKTITLE" --title "Warning" \
-            --yesno "No password set. Root account will have no password.\n\nContinue without a password?" 8 50 && break || continue
+        if dialog --backtitle "$BACKTITLE" --title "Warning" \
+            --yesno "No password set. Root account will have NO password.\n\nContinue without a password?" 8 50; then
+            break
+        else
+            continue
+        fi
     fi
 
     PASS2=$(dialog --backtitle "$BACKTITLE" --title "Root Password" \
@@ -225,8 +251,12 @@ while true; do
         3>&1 1>&2 2>&3) || exit 0
 
     if [ -z "$USER_PASS1" ]; then
-        dialog --backtitle "$BACKTITLE" --title "Warning" \
-            --yesno "No password set for $USERNAME. Continue without a password?" 8 50 && break || continue
+        if dialog --backtitle "$BACKTITLE" --title "Warning" \
+            --yesno "No password set for $USERNAME. Continue without a password?" 8 50; then
+            break
+        else
+            continue
+        fi
     fi
 
     USER_PASS2=$(dialog --backtitle "$BACKTITLE" --title "User Password" \
@@ -257,6 +287,8 @@ for region in /usr/share/zoneinfo/Africa /usr/share/zoneinfo/America \
 done
 
 if [ -n "$REGION_LIST" ]; then
+    # REGION_LIST is an intentional word-split dialog menu item list.
+    # shellcheck disable=SC2086
     TZ_REGION=$(eval dialog --backtitle "\"$BACKTITLE\"" --title "\"Timezone Region\"" \
         --menu "\"Select timezone region:\"" 20 50 10 $REGION_LIST \
         3>&1 1>&2 2>&3) || TZ_REGION=""
@@ -269,6 +301,8 @@ if [ -n "$REGION_LIST" ]; then
             CITY_LIST="$CITY_LIST $name \"\""
         done
 
+        # CITY_LIST is an intentional word-split dialog menu item list.
+        # shellcheck disable=SC2086
         TZ_CITY=$(eval dialog --backtitle "\"$BACKTITLE\"" --title "\"Timezone\"" \
             --menu "\"Select city:\"" 20 50 10 $CITY_LIST \
             3>&1 1>&2 2>&3) || TZ_CITY=""
@@ -290,6 +324,15 @@ log "Timezone: $TIMEZONE"
 # ============================================================
 # Step 9: Summary and Confirmation
 # ============================================================
+if [ -z "$PASS1" ] || [ -z "$USER_PASS1" ]; then
+    dialog --backtitle "$BACKTITLE" --title "WARNING: Passwordless Account" \
+        --yesno "At least one account will have NO password:\n\n\
+  Root account: $([ -n "$PASS1" ] && printf 'set' || printf 'NO PASSWORD')\n\
+  User account ($USERNAME): $([ -n "$USER_PASS1" ] && printf 'set' || printf 'NO PASSWORD')\n\n\
+Anyone with local console access can log in as an account without a password.\n\n\
+Are you sure you want to continue without a password?" 16 64 || exit 0
+fi
+
 dialog --backtitle "$BACKTITLE" --title "Installation Summary" \
     --yesno "\
 The following will be performed:\n\n\
@@ -299,8 +342,8 @@ The following will be performed:\n\n\
   Hostname:    $HOSTNAME\n\
   User:        $USERNAME\n\
   Timezone:    $TIMEZONE\n\
-  Root pass:   $([ -n "$PASS1" ] && echo '(set)' || echo '(none)')\n\
-  User pass:   $([ -n "$USER_PASS1" ] && echo '(set)' || echo '(none)')\n\n\
+  Root pass:   $([ -n "$PASS1" ] && printf '(set)' || printf '(none)')\n\
+  User pass:   $([ -n "$USER_PASS1" ] && printf '(set)' || printf '(none)')\n\n\
 ALL DATA ON $DISK WILL BE DESTROYED.\n\n\
 Proceed with installation?" 20 60 || exit 0
 
@@ -323,14 +366,8 @@ if $UEFI; then
         set 1 esp on \
         mkpart root "$FS_TYPE" 513MiB 100% >> "$LOG" 2>&1
 
-    # Determine partition naming (nvme uses p1, sd uses 1)
-    if echo "$DISK" | grep -q "nvme"; then
-        EFI_PART="${DISK}p1"
-        ROOT_PART="${DISK}p2"
-    else
-        EFI_PART="${DISK}1"
-        ROOT_PART="${DISK}2"
-    fi
+    EFI_PART="$(partition_path "$DISK" 1)"
+    ROOT_PART="$(partition_path "$DISK" 2)"
 else
     parted -s "$DISK" \
         mklabel gpt \
@@ -338,11 +375,7 @@ else
         set 1 bios_grub on \
         mkpart root "$FS_TYPE" 3MiB 100% >> "$LOG" 2>&1
 
-    if echo "$DISK" | grep -q "nvme"; then
-        ROOT_PART="${DISK}p2"
-    else
-        ROOT_PART="${DISK}2"
-    fi
+    ROOT_PART="$(partition_path "$DISK" 2)"
     EFI_PART=""
 fi
 
@@ -537,12 +570,11 @@ dialog --backtitle "$BACKTITLE" --title "Configuring Bootloader" \
     --infobox "Installing GRUB bootloader..." 4 50
 
 # Re-derive partition paths (subshell variables don't persist)
-if echo "$DISK" | grep -q "nvme"; then
-    ROOT_PART="${DISK}p2"
-    $UEFI && EFI_PART="${DISK}p1" || EFI_PART=""
+ROOT_PART="$(partition_path "$DISK" 2)"
+if $UEFI; then
+    EFI_PART="$(partition_path "$DISK" 1)"
 else
-    ROOT_PART="${DISK}2"
-    $UEFI && EFI_PART="${DISK}1" || EFI_PART=""
+    EFI_PART=""
 fi
 ROOT_UUID=$(blkid -s UUID -o value "$ROOT_PART")
 
@@ -654,8 +686,8 @@ if [ -n "$INST_KMOD" ]; then
         cp -a "$libc" "$INST_INITRAMFS_DIR$(echo "$libc" | sed "s|^$TARGET_MNT||")"
     done
     for pattern in libzstd liblzma libcrypto libz; do
-        for lib in "$TARGET_MNT"/usr/lib/${pattern}.so* "$TARGET_MNT"/lib/${pattern}.so* \
-                   "$TARGET_MNT"/usr/lib64/${pattern}.so*; do
+        for lib in "$TARGET_MNT/usr/lib/${pattern}.so"* "$TARGET_MNT/lib/${pattern}.so"* \
+                   "$TARGET_MNT/usr/lib64/${pattern}.so"*; do
             [ -e "$lib" ] || continue
             dest="$INST_INITRAMFS_DIR$(echo "$lib" | sed "s|^$TARGET_MNT||")"
             mkdir -p "$(dirname "$dest")"
@@ -692,13 +724,11 @@ trap - EXIT
 # ============================================================
 # Step 11: Done
 # ============================================================
-dialog --backtitle "$BACKTITLE" --title "Installation Complete" \
+if dialog --backtitle "$BACKTITLE" --title "Installation Complete" \
     --yesno "Eclipse Linux has been installed successfully!\n\n\
 You can now reboot into your new system.\n\
 Remove the installation media before rebooting.\n\n\
-Reboot now?" 12 55
-
-if [ $? -eq 0 ]; then
+Reboot now?" 12 55; then
     log "Rebooting..."
     dynamodctl shutdown reboot 2>/dev/null || reboot
 fi

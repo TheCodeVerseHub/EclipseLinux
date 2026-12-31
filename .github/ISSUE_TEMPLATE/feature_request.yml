@@ -1,12 +1,13 @@
 name: "Feature request"
 description: "Suggest an improvement or new capability"
 title: "feat: <short summary>"
-labels: ["enhancement", "needs-triage"]
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for proposing a feature.
+        Thanks for proposing a feature. Check [ROADMAP.md](https://github.com/TheCodeVerseHub/EclipseLinux/blob/main/ROADMAP.md)
+        first and link any related gap or milestone.
 
   - type: textarea
     id: problem
@@ -30,6 +31,20 @@ body:
       label: Alternatives considered
       description: What other approaches did you consider?
 
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing / verification plan
+      description: How can this be tested or verified (unit test, QEMU smoke test, docs check)?
+      placeholder: "Commands, test cases, or QEMU serial checks"
+
+  - type: input
+    id: roadmap-gap
+    attributes:
+      label: Roadmap gap / milestone
+      description: For example `D2` or `M6`.
+      placeholder: "Gap ID and milestone, if known"
+
   - type: dropdown
     id: component
     attributes:
@@ -43,12 +58,25 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: ai-assistance
+    attributes:
+      label: AI assistance disclosure
+      description: Follow AI_POLICY.md. Disclose substantive help in the description.
+      options:
+        - "No substantive AI assistance"
+        - "Substantive AI assistance used (disclosed in description)"
+    validations:
+      required: true
+
   - type: checkboxes
     id: checks
     attributes:
       label: Checks
       options:
-        - label: I searched for existing issues and didn’t find a duplicate.
+        - label: I searched for existing issues and didn't find a duplicate.
           required: true
-        - label: I’m willing to open a PR for this.
+        - label: I'm willing to open a PR for this.
           required: false
+        - label: I have read and verified the disclosure above and removed sensitive data.
+          required: true

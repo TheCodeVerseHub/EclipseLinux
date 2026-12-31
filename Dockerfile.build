@@ -2,7 +2,8 @@
 #
 # Mirrors the GitHub Actions runner from .github/workflows/release.yml so the
 # same `make iso` flow works locally on any host (including NixOS, where
-# chroot + bind mounts on the host are inconvenient).
+# chroot + bind mounts on the host are inconvenient). Fetch the pinned dynamod
+# checkout first with `make dynamod-fetch`.
 #
 # Build:
 #   docker build -f Dockerfile.build -t eclipse-linux-build .
@@ -20,7 +21,6 @@
 FROM ubuntu:26.04
 
 ARG ZIG_VERSION=0.15.2
-ARG NEOMAKE_REV=aaa042162542db06912bdf08cc26be67f8a8ad68
 ARG RUST_TARGET=x86_64-unknown-linux-musl
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -55,7 +55,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         qemu-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Zig — same version as CI (mlugg/setup-zig@v2 with version: "0.15.0")
+# Zig — same version as CI (mlugg/setup-zig with version: "0.15.2")
 RUN curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" \
         | tar -xJ -C /opt \
     && ln -s "/opt/zig-x86_64-linux-${ZIG_VERSION}/zig" /usr/local/bin/zig
@@ -65,11 +65,13 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
         | sh -s -- -y --default-toolchain stable --profile minimal \
     && rustup target add "${RUST_TARGET}"
 
-# neomake — pinned to the same revision as shell.nix and CI
-RUN cargo install --git https://github.com/sinisterMage/neomake \
+# neomake — revision is single-sourced from .neomake-rev.
+COPY .neomake-rev /tmp/.neomake-rev
+RUN NEOMAKE_REV="$(cat /tmp/.neomake-rev)" && \
+    cargo install --git https://github.com/sinisterMage/neomake \
         --rev "${NEOMAKE_REV}" \
-        --bin neomake \
-    && neomake --version
+        --bin neomake && \
+    neomake --version
 
 WORKDIR /src
 

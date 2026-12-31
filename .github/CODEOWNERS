@@ -1,3 +1,13 @@
+# Ownership routes. Team membership and repository access are managed in the
+# TheCodeVerseHub organization. As of 2026-12-31 the teams named below exist in
+# the organization, but their effective access to this repository could not be
+# verified from a repository-scoped token (organization owner confirmation is
+# required before relying on CODEOWNERS enforcement).
+#
+# Unverified for repository review assignment: @TheCodeVerseHub/documentation,
+# @TheCodeVerseHub/security, @TheCodeVerseHub/eclipse-linux-contributors.
+# Verified as existing organization teams only; no individual access is claimed.
+
 # Default owners
 * @TheCodeVerseHub/eclipse-linux-maintainers
 
@@ -8,11 +18,18 @@
 /scripts/ @TheCodeVerseHub/eclipse-linux-maintainers @TheCodeVerseHub/eclipse-linux-contributors
 
 # Documentation
-/README.md @TheCodeVerseHub/documentation @TheCodeVerseHub/documentation
-/CONTRIBUTING.md @TheCodeVerseHub/documentation @TheCodeVerseHub/documentation
+/README.md @TheCodeVerseHub/documentation
+/CONTRIBUTING.md @TheCodeVerseHub/documentation
+/ROADMAP.md @TheCodeVerseHub/documentation
+/ARCHITECTURE.md @TheCodeVerseHub/documentation
+/MAINTAINERS.md @TheCodeVerseHub/documentation
+/CHANGELOG.md @TheCodeVerseHub/documentation
+/AGENTS.md @TheCodeVerseHub/eclipse-linux-maintainers
+/AI_POLICY.md @TheCodeVerseHub/eclipse-linux-maintainers @TheCodeVerseHub/documentation
+/docs/ @TheCodeVerseHub/documentation
 
 # Security policy
-/SECURITY.md @TheCodeVerseHub/security @TheCodeVerseHub/security
+/SECURITY.md @TheCodeVerseHub/security
 
 # GitHub configuration
 /.github/ @TheCodeVerseHub/eclipse-linux-maintainers
