@@ -1,0 +1,7 @@
+NAME="Eclipse Linux"
+ID=eclipse
+ID_LIKE=void
+VERSION_ID=@ECLIPSE_VERSION@
+PRETTY_NAME="Eclipse Linux @ECLIPSE_VERSION@"
+HOME_URL="https://github.com/TheCodeVerseHub/EclipseLinux"
+BUG_REPORT_URL="https://github.com/TheCodeVerseHub/EclipseLinux/issues"

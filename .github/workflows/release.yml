@@ -11,28 +11,55 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-release:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      iso_name: ${{ steps.meta.outputs.iso_name }}
 
     steps:
       - name: Checkout Eclipse Linux
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Clone dynamod init system
-        run: git clone --depth 1 https://github.com/sinisterMage/dynamod.git dynamod
+      - name: Fetch pinned dynamod init system
+        run: |
+          set -euo pipefail
+          ref="$(cat .dynamod-rev)"
+          rm -rf dynamod
+          git init -q dynamod
+          git -C dynamod remote add origin https://github.com/sinisterMage/dynamod.git
+          git -C dynamod fetch --depth 1 origin "$ref"
+          git -C dynamod checkout -q --detach FETCH_HEAD
+          test "$(git -C dynamod rev-parse HEAD)" = "$ref"
 
       - name: Determine version
         id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ -n "${{ inputs.version }}" ]; then
-            VER="${{ inputs.version }}"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            VER="$INPUT_VERSION"
+          elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             VER="${GITHUB_REF_NAME#v}"
           else
             VER="0.0.0-dev"
+          fi
+          if ! printf '%s' "$VER" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$'; then
+            echo "::error::Invalid version string: $VER"
+            exit 1
           fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "iso_name=eclipse-linux-${VER}.iso" >> "$GITHUB_OUTPUT"
@@ -52,20 +79,22 @@ jobs:
             gzip \
             wget \
             unzip \
-            musl-tools
+            musl-tools \
+            gnupg
 
       - name: Setup Zig
-        uses: mlugg/setup-zig@v2
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: "0.15.2"
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: x86_64-unknown-linux-musl
 
       - name: Cache Rust build artifacts
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
@@ -75,25 +104,20 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('dynamod/rust/**/Cargo.lock', 'eclipse-installer/Cargo.lock') }}
           restore-keys: rust-${{ runner.os }}-
 
-      - name: Cache Void rootfs tarball
-        uses: actions/cache@v6
+      - name: Cache downloaded build inputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: build/.cache
-          key: void-rootfs-${{ env.VOID_DATE }}
-        env:
-          VOID_DATE: "20250202"
+          key: eclipse-rootfs-${{ hashFiles('config/checksums.sha256') }}
+          restore-keys: eclipse-rootfs-
 
-      - name: Install neomake
+      - name: Install pinned neomake
         run: |
+          set -euo pipefail
+          neomake_rev="$(cat .neomake-rev)"
           cargo install --git https://github.com/sinisterMage/neomake \
-            --rev aaa042162542db06912bdf08cc26be67f8a8ad68 \
+            --rev "$neomake_rev" \
             --bin neomake
-
-      - name: Build dynamod
-        run: make dynamod
-
-      - name: Build eclipse-installer
-        run: make installer
 
       - name: Build rootfs and ISO
         env:
@@ -106,44 +130,92 @@ jobs:
       - name: Generate checksums
         working-directory: build
         run: |
-          sha256sum *.iso > SHA256SUMS
+          set -euo pipefail
+          sha256sum eclipse-linux-*.iso > SHA256SUMS
           cat SHA256SUMS
 
+      - name: Sign checksums (optional)
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
+            echo "::warning::RELEASE_GPG_PRIVATE_KEY is not configured; SHA256SUMS.asc will not be produced."
+            exit 0
+          fi
+          install -d -m 700 "$HOME/.gnupg"
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          if [ -n "${GPG_PASSPHRASE:-}" ]; then
+            printf '%s' "$GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback \
+              --passphrase-fd 0 --detach-sign --armor \
+              --output build/SHA256SUMS.asc build/SHA256SUMS
+          else
+            gpg --batch --pinentry-mode loopback --passphrase '' \
+              --detach-sign --armor \
+              --output build/SHA256SUMS.asc build/SHA256SUMS
+          fi
+
       - name: Upload ISO as build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ steps.meta.outputs.iso_name }}
           path: |
             build/eclipse-linux-*.iso
-            build/SHA256SUMS
+            build/SHA256SUMS*
           compression-level: 0
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.build.outputs.iso_name }}
+          path: dist
+
+      - name: Verify checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          ls -l
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
-          tag_name: v${{ steps.meta.outputs.version }}
-          name: Eclipse Linux v${{ steps.meta.outputs.version }}
+          tag_name: v${{ needs.build.outputs.version }}
+          name: Eclipse Linux v${{ needs.build.outputs.version }}
+          target_commitish: ${{ github.sha }}
           draft: false
           generate_release_notes: true
           body: |
-            ## Eclipse Linux v${{ steps.meta.outputs.version }}
+            ## Eclipse Linux v${{ needs.build.outputs.version }}
 
             Hybrid ISO (BIOS + UEFI) built on Void Linux musl with the [dynamod](https://github.com/sinisterMage/dynamod) init system.
+
+            Build metadata is recorded in `/etc/eclipse-build-info` on the image.
 
             ### Verify download
             ```sh
             sha256sum -c SHA256SUMS
             ```
+            If `SHA256SUMS.asc` is attached, verify it with the project release key before trusting `SHA256SUMS`.
 
             ### Write to USB
             ```sh
-            sudo dd if=${{ steps.meta.outputs.iso_name }} of=/dev/sdX bs=4M status=progress oflag=sync
+            sudo dd if=eclipse-linux-${{ needs.build.outputs.version }}.iso of=/dev/sdX bs=4M status=progress oflag=sync
             ```
 
             ### Boot in QEMU
             ```sh
-            qemu-system-x86_64 -cdrom ${{ steps.meta.outputs.iso_name }} -boot d -m 2048M -smp 2 -enable-kvm -cpu host
+            qemu-system-x86_64 -cdrom eclipse-linux-${{ needs.build.outputs.version }}.iso -boot d -m 2048M -smp 2 -enable-kvm -cpu host
             ```
           files: |
-            build/eclipse-linux-*.iso
-            build/SHA256SUMS
+            dist/eclipse-linux-*.iso
+            dist/SHA256SUMS*

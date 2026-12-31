@@ -1,12 +1,14 @@
 name: "Bug report"
 description: "Report a reproducible problem"
 title: "bug: <short summary>"
-labels: ["bug", "needs-triage"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to file a bug report.
+        Thanks for taking the time to file a bug report. Do not include secrets,
+        passwords, or private keys. Report vulnerabilities privately through the
+        [Security Policy](https://github.com/TheCodeVerseHub/EclipseLinux/security/policy).
 
   - type: textarea
     id: what-happened
@@ -36,12 +38,26 @@ body:
       description: Paste relevant logs or command output (redact secrets).
       render: shell
 
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Checks already attempted, or related findings.
+      placeholder: "Commands run, configurations changed, workarounds tried"
+
   - type: input
     id: version
     attributes:
       label: Version / commit
-      description: ISO version, git commit SHA, or release tag.
+      description: ISO version, git commit SHA, or release tag. See `/etc/eclipse-build-info` if available.
       placeholder: "vX.Y.Z or abcdef1"
+
+  - type: input
+    id: dynamod-ref
+    attributes:
+      label: dynamod revision (build/boot issues)
+      description: Output of `git -C dynamod rev-parse HEAD`; expected to match `.dynamod-rev`.
+      placeholder: "40-character commit SHA"
 
   - type: dropdown
     id: component
@@ -56,6 +72,17 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: boot-mode
+    attributes:
+      label: Boot or test mode
+      options:
+        - "Live ISO (BIOS)"
+        - "Live ISO (UEFI)"
+        - "Installed system"
+        - "Build only / not boot-related"
+        - "Other / not applicable"
+
   - type: textarea
     id: environment
     attributes:
@@ -68,12 +95,25 @@ body:
         - VM/metal:
         - Host OS:
 
+  - type: dropdown
+    id: ai-assistance
+    attributes:
+      label: AI assistance disclosure
+      description: Follow AI_POLICY.md. Disclose substantive help in the description.
+      options:
+        - "No substantive AI assistance"
+        - "Substantive AI assistance used (disclosed in description)"
+    validations:
+      required: true
+
   - type: checkboxes
     id: triage
     attributes:
       label: Triage
       options:
-        - label: I searched for existing issues and didn’t find a duplicate.
+        - label: I searched for existing issues and didn't find a duplicate.
           required: true
         - label: I can reproduce this on the latest `main` (or latest release).
           required: false
+        - label: I have read and verified the disclosure above and removed sensitive data.
+          required: true

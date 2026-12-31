@@ -6,7 +6,9 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
 use crate::config::LOG_PATH;
-use crate::ui::{base_layout, centered_fixed, content_block, draw_footer, draw_header, error_style};
+use crate::ui::{
+    base_layout, centered_fixed, content_block, draw_footer, draw_header, error_style,
+};
 
 use super::StepResult;
 
@@ -44,6 +46,9 @@ impl ErrorScreen {
 
         text.push(Line::from(""));
         text.push(Line::from(format!("Check {} for details.", LOG_PATH)));
+        text.push(Line::from(
+            "A copy is written to /var/log/eclipse-install.log on the target when possible.",
+        ));
         text.push(Line::from(""));
         text.push(Line::from("Press q or Esc to quit."));
 

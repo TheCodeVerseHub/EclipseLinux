@@ -5,6 +5,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
+use zeroize::Zeroize;
 
 use crate::ui::{
     base_layout, centered_fixed, content_block, draw_footer, draw_header, warning_style,
@@ -26,6 +27,12 @@ pub struct RootPasswordScreen {
     phase: Phase,
 }
 
+impl Drop for RootPasswordScreen {
+    fn drop(&mut self) {
+        self.clear_passwords();
+    }
+}
+
 impl RootPasswordScreen {
     pub fn new() -> Self {
         Self {
@@ -33,6 +40,11 @@ impl RootPasswordScreen {
             pass2: String::new(),
             phase: Phase::Enter,
         }
+    }
+
+    fn clear_passwords(&mut self) {
+        self.pass1.zeroize();
+        self.pass2.zeroize();
     }
 
     pub fn password(&self) -> Option<String> {
@@ -94,7 +106,7 @@ impl RootPasswordScreen {
                     " [y] Continue without password  [n] Go back ",
                 );
                 let warn = Paragraph::new(Line::from(Span::styled(
-                    "No password set. Root will have no password.",
+                    "WARNING: root will have NO password. Anyone with local access can log in.",
                     warning_style(),
                 )));
                 frame.render_widget(warn, rows[1]);
@@ -144,7 +156,7 @@ impl RootPasswordScreen {
                     }
                 }
                 KeyCode::Esc => {
-                    self.pass2.clear();
+                    self.clear_passwords();
                     self.phase = Phase::Enter;
                     StepResult::Continue
                 }
@@ -168,8 +180,7 @@ impl RootPasswordScreen {
             },
             Phase::Mismatch => match key.code {
                 KeyCode::Enter | KeyCode::Esc => {
-                    self.pass1.clear();
-                    self.pass2.clear();
+                    self.clear_passwords();
                     self.phase = Phase::Enter;
                     StepResult::Continue
                 }

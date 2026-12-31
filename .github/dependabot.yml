@@ -5,6 +5,9 @@ updates:
     open-pull-requests-limit: 7
     schedule:
       interval: weekly
+    labels:
+      - dependencies
+      - rust
     groups:
       cargo-minor-and-patch:
         update-types:
@@ -16,9 +19,25 @@ updates:
     open-pull-requests-limit: 7
     schedule:
       interval: weekly
+    labels:
+      - dependencies
+      - docker
+    groups:
+      docker-minor-and-patch:
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: github-actions
     directory: /
     open-pull-requests-limit: 7
     schedule:
       interval: weekly
+    labels:
+      - dependencies
+      - github_actions
+    groups:
+      actions-minor-and-patch:
+        update-types:
+          - minor
+          - patch

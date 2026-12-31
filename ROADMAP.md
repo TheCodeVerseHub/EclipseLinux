@@ -4,6 +4,8 @@ This roadmap is derived from a gap analysis of the repository at commit `67e3d4f
 
 The milestone work items are tracked on the [Eclipse Linux Roadmap project board](https://github.com/orgs/TheCodeVerseHub/projects/6), where each card carries its phase and the gap IDs it closes. This file remains the source of truth; the board is a view of it.
 
+> **Status note (2026-12-31):** this gap inventory is the baseline analysis at commit `67e3d4f`. Some gaps (including B1–B7, S1, S4–S6, I6–I7, and initial CI/smoke tooling) have since been addressed in the unreleased tree; see [CHANGELOG.md](CHANGELOG.md) for the actual changes. Unresolved items are drafted in [.github/issue-drafts/](.github/issue-drafts/).
+
 Eclipse currently does one thing well: it produces a bootable hybrid ISO that runs a Wayland desktop on a non-systemd, non-runit init. What it does not yet have is a build you can reproduce, a test that tells you when you broke it, or a story for what happens to an installed system after install day. That ordering — reproducible, then verifiable, then hardened, then maintainable — is the shape of this roadmap.
 
 ## How to read this

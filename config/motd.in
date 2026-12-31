@@ -1,5 +1,4 @@
-
-  Eclipse Linux 0.1.0
+  Eclipse Linux @ECLIPSE_VERSION@
   Powered by dynamod init system
 
   Run 'eclipse-install' to install to disk.

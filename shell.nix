@@ -15,10 +15,9 @@
 { pkgs ? import <nixpkgs> { } }:
 
 let
-  # Pinned to current origin/main of sinisterMage/neomake. Update both the
-  # `rev` here and the matching rev in .github/workflows/release.yml when
-  # bumping.
-  neomakeRev = "aaa042162542db06912bdf08cc26be67f8a8ad68";
+  # Single-sourced from .neomake-rev (also read by Dockerfile, Dockerfile.build,
+  # and CI). Update that file when bumping the revision.
+  neomakeRev = builtins.trim (builtins.readFile ./.neomake-rev);
 
   neomakeSrc = pkgs.fetchFromGitHub {
     owner = "sinisterMage";

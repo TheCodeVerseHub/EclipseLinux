@@ -9,7 +9,7 @@
 #   sudo scripts/build-iso.sh [build-dir]
 #
 # Environment:
-#   ECLIPSE_VERSION - Version string for ISO filename (default: 0.1.0)
+#   ECLIPSE_VERSION - Version string for ISO filename (default: contents of VERSION)
 
 set -e
 
@@ -19,7 +19,19 @@ BUILD_DIR="${1:-$PROJECT_ROOT/build}"
 ROOTFS="$BUILD_DIR/rootfs"
 WORK="$BUILD_DIR/iso-work"
 ISO_DIR="$WORK/iso"
-ECLIPSE_VERSION="${ECLIPSE_VERSION:-0.1.0}"
+if [ -z "${ECLIPSE_VERSION:-}" ]; then
+    if [ ! -f "$PROJECT_ROOT/VERSION" ]; then
+        echo "ERROR: $PROJECT_ROOT/VERSION is missing and ECLIPSE_VERSION is not set." >&2
+        exit 1
+    fi
+    ECLIPSE_VERSION="$(tr -d '[:space:]' < "$PROJECT_ROOT/VERSION")"
+fi
+case "$ECLIPSE_VERSION" in
+    ""|*[!0-9A-Za-z._+-]*)
+        echo "ERROR: Invalid ECLIPSE_VERSION '$ECLIPSE_VERSION'. Use letters, digits, '.', '_', '+' or '-'." >&2
+        exit 1
+        ;;
+esac
 ISO_LABEL="ECLIPSE"
 ISO_FILE="$BUILD_DIR/eclipse-linux-${ECLIPSE_VERSION}.iso"
 
@@ -146,8 +158,8 @@ if [ -n "$KMOD" ]; then
 
     # Shared libs kmod links against (zstd, lzma, crypto, etc.)
     for pattern in libzstd liblzma libcrypto libz; do
-        for lib in "$ROOTFS"/usr/lib/${pattern}.so* "$ROOTFS"/lib/${pattern}.so* \
-                   "$ROOTFS"/usr/lib64/${pattern}.so*; do
+        for lib in "$ROOTFS/usr/lib/${pattern}.so"* "$ROOTFS/lib/${pattern}.so"* \
+                   "$ROOTFS/usr/lib64/${pattern}.so"*; do
             [ -e "$lib" ] || continue
             dest="$INITRAMFS_DIR$(echo "$lib" | sed "s|^$ROOTFS||")"
             mkdir -p "$(dirname "$dest")"
@@ -242,6 +254,8 @@ else
     BIOS_MODS="biosdisk iso9660 normal search configfile linux test echo cat part_gpt part_msdos fat ext2"
     [ -f "$BIOS_MOD_DIR/initrd.mod" ] && BIOS_MODS="$BIOS_MODS initrd"
 
+    # BIOS_MODS is an intentional word-split argument list for grub-mkimage.
+    # shellcheck disable=SC2086
     grub-mkimage \
         -O i386-pc \
         -o "$WORK/core.img" \
@@ -309,12 +323,27 @@ assemble_iso() {
             -eltorito-alt-boot -e efiboot.img -no-emul-boot \
             -isohybrid-mbr "$BIOS_MOD_DIR/boot_hybrid.img" -isohybrid-gpt-basdat \
             "$ISO_DIR"
+    elif $HAS_BIOS && $HAS_EFI; then
+        xorriso -as mkisofs \
+            -o "$ISO_FILE" -V "$ISO_LABEL" -R -J \
+            -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 \
+            -boot-info-table --grub2-boot-info \
+            -eltorito-alt-boot -e efiboot.img -no-emul-boot \
+            "$ISO_DIR"
+    elif $HAS_BIOS; then
+        xorriso -as mkisofs \
+            -o "$ISO_FILE" -V "$ISO_LABEL" -R -J \
+            -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 \
+            -boot-info-table --grub2-boot-info \
+            "$ISO_DIR"
+    elif $HAS_EFI; then
+        xorriso -as mkisofs \
+            -o "$ISO_FILE" -V "$ISO_LABEL" -R -J \
+            -eltorito-alt-boot -e efiboot.img -no-emul-boot \
+            "$ISO_DIR"
     else
-        XORRISO_ARGS="-as mkisofs -o $ISO_FILE -V $ISO_LABEL -R -J"
-        $HAS_BIOS && XORRISO_ARGS="$XORRISO_ARGS -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info"
-        $HAS_EFI && XORRISO_ARGS="$XORRISO_ARGS -eltorito-alt-boot -e efiboot.img -no-emul-boot"
-        XORRISO_ARGS="$XORRISO_ARGS $ISO_DIR"
-        eval xorriso $XORRISO_ARGS
+        echo "ERROR: Neither BIOS nor UEFI boot image was built." >&2
+        return 1
     fi
 }
 

@@ -37,10 +37,7 @@ impl BootModeScreen {
 
         let mut text = vec![
             Line::from(""),
-            Line::from(format!(
-                "Detected boot mode: {}",
-                config.boot_mode_str()
-            )),
+            Line::from(format!("Detected boot mode: {}", config.boot_mode_str())),
             Line::from(""),
             Line::from("The disk will be partitioned accordingly:"),
             Line::from(""),

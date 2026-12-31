@@ -1,0 +1,175 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Eclipse Linux
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck
+        run: |
+          shellcheck \
+            scripts/build-rootfs.sh \
+            scripts/build-iso.sh \
+            scripts/test-qemu-smoke.sh \
+            scripts/eclipse-install \
+            scripts/eclipse-niri-session
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: eclipse-installer
+    steps:
+      - name: Checkout Eclipse Linux
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install musl tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-musl
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            eclipse-installer/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('eclipse-installer/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+  qemu-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    needs: [shellcheck, rust]
+    steps:
+      - name: Checkout Eclipse Linux
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned dynamod
+        run: |
+          set -euo pipefail
+          ref="$(cat .dynamod-rev)"
+          rm -rf dynamod
+          git init -q dynamod
+          git -C dynamod remote add origin https://github.com/sinisterMage/dynamod.git
+          git -C dynamod fetch --depth 1 origin "$ref"
+          git -C dynamod checkout -q --detach FETCH_HEAD
+          test "$(git -C dynamod rev-parse HEAD)" = "$ref"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            squashfs-tools \
+            xorriso \
+            grub-common \
+            grub-pc-bin \
+            grub-efi-amd64-bin \
+            mtools \
+            cpio \
+            gzip \
+            wget \
+            unzip \
+            musl-tools \
+            qemu-system-x86 \
+            qemu-utils
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: "0.15.2"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache Rust build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            dynamod/rust/target
+            eclipse-installer/target
+          key: rust-${{ runner.os }}-${{ hashFiles('dynamod/rust/**/Cargo.lock', 'eclipse-installer/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+
+      - name: Cache downloaded build inputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: build/.cache
+          key: eclipse-rootfs-${{ hashFiles('config/checksums.sha256') }}
+          restore-keys: eclipse-rootfs-
+
+      - name: Install pinned neomake
+        run: |
+          set -euo pipefail
+          neomake_rev="$(cat .neomake-rev)"
+          cargo install --git https://github.com/sinisterMage/neomake \
+            --rev "$neomake_rev" \
+            --bin neomake
+
+      - name: Build ISO
+        run: make iso
+
+      - name: Run bounded QEMU boot smoke test
+        env:
+          QEMU_SMOKE_TIMEOUT: "540"
+          QEMU_SMOKE_LOG: build/qemu-smoke.log
+        run: |
+          set -euo pipefail
+          iso="$(ls build/eclipse-linux-*.iso | head -n 1)"
+          scripts/test-qemu-smoke.sh "$iso"
+
+      - name: Upload QEMU smoke log on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qemu-smoke-log
+          path: build/qemu-smoke.log
+          if-no-files-found: ignore

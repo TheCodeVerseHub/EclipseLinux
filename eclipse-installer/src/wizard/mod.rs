@@ -97,7 +97,7 @@ impl Wizard {
             root_password: root_password::RootPasswordScreen::new(),
             user_account: user_account::UserAccountScreen::new(),
             timezone: timezone::TimezoneScreen::new(),
-            summary: summary::SummaryScreen,
+            summary: summary::SummaryScreen::new(),
             progress: progress::ProgressScreen::new(),
             complete: complete::CompleteScreen::new(),
             error: error::ErrorScreen::new(),
@@ -183,15 +183,13 @@ impl Wizard {
                 r
             }
             Step::Summary => {
-                let r = self.summary.handle_input(key);
+                let r = self.summary.handle_input(key, &self.config);
                 if r == StepResult::Next {
                     self.start_install();
                 }
                 r
             }
-            Step::Installing => {
-                self.progress.handle_input(key)
-            }
+            Step::Installing => self.progress.handle_input(key),
             Step::Complete => {
                 return self.complete.handle_input(key) == StepResult::Quit;
             }

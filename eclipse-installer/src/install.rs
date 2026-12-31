@@ -7,10 +7,12 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use zeroize::Zeroizing;
+
 use crate::config::{
-    FsType, InstallConfig, BUSYBOX_SYMLINKS, EFI_LABEL, GRUB_BIOS_MODULES,
-    INITRAMFS_LIB_PATTERNS, NIRI_AUTOSTART_PROFILE, ROOT_LABEL, RSYNC_EXCLUDES, TARGET_MNT,
-    USER_GROUPS, USER_SHELL,
+    FsType, InstallConfig, BUSYBOX_SYMLINKS, EFI_LABEL, GRUB_BIOS_MODULES, INITRAMFS_LIB_PATTERNS,
+    LOG_PATH, NIRI_AUTOSTART_PROFILE, ROOT_LABEL, RSYNC_EXCLUDES, TARGET_MNT, USER_GROUPS,
+    USER_SHELL,
 };
 use crate::log;
 
@@ -21,9 +23,34 @@ pub enum Progress {
     Error(String),
 }
 
+/// Format a command for the installer log, redacting password arguments.
+fn format_command_for_log(program: &str, args: &[&str]) -> String {
+    let mut rendered = Vec::with_capacity(args.len());
+    let mut redact_next = false;
+    for arg in args {
+        if redact_next {
+            rendered.push("<redacted>".to_string());
+            redact_next = false;
+            continue;
+        }
+        if matches!(program, "usermod" | "useradd" | "chpasswd")
+            && matches!(*arg, "-p" | "--password")
+        {
+            rendered.push((*arg).to_string());
+            redact_next = true;
+            continue;
+        }
+        rendered.push((*arg).to_string());
+    }
+    format!("{} {}", program, rendered.join(" "))
+}
+
 /// Run a command, capture output, log it, and return an error on non-zero exit.
 fn run_cmd(program: &str, args: &[&str]) -> Result<Output, String> {
-    log::log(&format!("Running: {} {}", program, args.join(" ")));
+    log::log(&format!(
+        "Running: {}",
+        format_command_for_log(program, args)
+    ));
     let output = Command::new(program)
         .args(args)
         .output()
@@ -48,15 +75,16 @@ fn run_chroot(program: &str, args: &[&str]) -> Result<Output, String> {
     run_cmd("chroot", &chroot_args)
 }
 
-/// Run a command with stdin piped, inside a chroot.
+/// Run a sensitive command with stdin piped, inside a chroot.
 /// Explicitly drops the stdin handle before waiting so the child sees EOF
 /// and doesn't block waiting for more input.
+/// Stdin, stdout, and stderr are never written to the installer log.
 fn run_chroot_stdin(program: &str, args: &[&str], stdin_data: &str) -> Result<Output, String> {
     let mut chroot_args = vec![TARGET_MNT.to_string(), program.to_string()];
     chroot_args.extend(args.iter().map(|s| s.to_string()));
 
     log::log(&format!(
-        "Running (with stdin): chroot {}",
+        "Running (sensitive stdin redacted): chroot {}",
         chroot_args.join(" ")
     ));
 
@@ -84,15 +112,16 @@ fn run_chroot_stdin(program: &str, args: &[&str], stdin_data: &str) -> Result<Ou
     let output = child
         .wait_with_output()
         .map_err(|e| format!("Failed to wait for chroot {}: {}", program, e))?;
-    log::log_output(&format!("chroot {}", program), &output);
+    let code = output.status.code().unwrap_or(-1);
+    log::log(&format!(
+        "chroot {} exited with status {} (sensitive output redacted)",
+        program, code
+    ));
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
-            "chroot {} failed (exit {}): {}",
-            program,
-            output.status.code().unwrap_or(-1),
-            stderr.trim()
+            "chroot {} failed (exit {}); output redacted",
+            program, code
         ));
     }
     Ok(output)
@@ -109,7 +138,27 @@ fn send(tx: &mpsc::Sender<Progress>, percent: u8, msg: &str) {
 pub fn run_install(config: InstallConfig, tx: mpsc::Sender<Progress>) {
     if let Err(e) = do_install(&config, &tx) {
         log::log(&format!("Installation failed: {}", e));
+        preserve_log_on_target();
+        cleanup_mounts(&config);
         let _ = tx.send(Progress::Error(e));
+    }
+}
+
+/// Copy the installer log to the target filesystem when it has been populated,
+/// so a failed install keeps a copy off the live tmpfs.
+fn preserve_log_on_target() {
+    let target_etc = format!("{}/etc", TARGET_MNT);
+    if !Path::new(&target_etc).is_dir() {
+        return;
+    }
+    let target_log_dir = format!("{}/var/log", TARGET_MNT);
+    if fs::create_dir_all(&target_log_dir).is_err() {
+        return;
+    }
+    let target_log = format!("{}/eclipse-install.log", target_log_dir);
+    if fs::copy(LOG_PATH, &target_log).is_ok() {
+        let _ = fs::set_permissions(&target_log, fs::Permissions::from_mode(0o600));
+        log::log(&format!("Installer log copy written to {}", target_log));
     }
 }
 
@@ -129,7 +178,11 @@ fn do_install(config: &InstallConfig, tx: &mpsc::Sender<Progress>) -> Result<(),
     mount_target(config)?;
     log::log("=== Stage 3 complete ===");
 
-    send(tx, 30, "Copying system files (this may take several minutes)...");
+    send(
+        tx,
+        30,
+        "Copying system files (this may take several minutes)...",
+    );
     log::log("=== Stage 4: Copying rootfs ===");
     copy_rootfs(config, tx)?;
     log::log("=== Stage 4 complete ===");
@@ -288,10 +341,7 @@ fn copy_rootfs(config: &InstallConfig, tx: &mpsc::Sender<Progress>) -> Result<()
         config.squashfs_mount, TARGET_MNT
     ));
 
-    let mut args: Vec<String> = vec![
-        "-aHAXx".to_string(),
-        "--info=progress2".to_string(),
-    ];
+    let mut args: Vec<String> = vec!["-aHAXx".to_string(), "--info=progress2".to_string()];
     for excl in RSYNC_EXCLUDES {
         args.push(format!("--exclude={}", excl));
     }
@@ -341,25 +391,31 @@ fn get_uuid(partition: &str) -> Result<String, String> {
     Ok(uuid)
 }
 
+fn render_fstab(root_uuid: &str, efi_uuid: Option<&str>, fs_type: FsType) -> String {
+    let mut content = format!(
+        "# Eclipse Linux fstab - generated by eclipse-install\nUUID={}    /         {}    defaults    0 1\n",
+        root_uuid,
+        fs_type.as_str()
+    );
+    if let Some(uuid) = efi_uuid {
+        content.push_str(&format!(
+            "UUID={}    /boot/efi vfat    defaults,umask=0077    0 2\n",
+            uuid
+        ));
+    }
+    content
+}
+
 fn generate_fstab(config: &InstallConfig) -> Result<(), String> {
     log::log("Generating fstab...");
 
     let root_uuid = get_uuid(&config.root_partition())?;
+    let efi_uuid = match config.efi_partition() {
+        Some(efi) => Some(get_uuid(&efi)?),
+        None => None,
+    };
     let fstab_path = format!("{}/etc/fstab", TARGET_MNT);
-
-    let mut content = format!(
-        "# Eclipse Linux fstab - generated by eclipse-install\nUUID={}    /         {}    defaults    0 1\n",
-        root_uuid,
-        config.fs_type.as_str()
-    );
-
-    if let Some(efi) = config.efi_partition() {
-        let efi_uuid = get_uuid(&efi)?;
-        content.push_str(&format!(
-            "UUID={}    /boot/efi vfat    defaults,umask=0077    0 2\n",
-            efi_uuid
-        ));
-    }
+    let content = render_fstab(&root_uuid, efi_uuid.as_deref(), config.fs_type);
 
     fs::write(&fstab_path, &content)
         .map_err(|e| format!("Failed to write {}: {}", fstab_path, e))?;
@@ -384,8 +440,7 @@ fn configure_system(config: &InstallConfig) -> Result<(), String> {
         "127.0.0.1   localhost\n::1         localhost\n127.0.1.1   {}\n",
         config.hostname
     );
-    fs::write(&hosts_path, &hosts_content)
-        .map_err(|e| format!("Failed to write hosts: {}", e))?;
+    fs::write(&hosts_path, &hosts_content).map_err(|e| format!("Failed to write hosts: {}", e))?;
 
     // Timezone
     if config.timezone != "UTC" {
@@ -394,7 +449,7 @@ fn configure_system(config: &InstallConfig) -> Result<(), String> {
             let localtime = format!("{}/etc/localtime", TARGET_MNT);
             let _ = fs::remove_file(&localtime);
             std::os::unix::fs::symlink(
-                &format!("/usr/share/zoneinfo/{}", config.timezone),
+                format!("/usr/share/zoneinfo/{}", config.timezone),
                 &localtime,
             )
             .map_err(|e| format!("Failed to symlink timezone: {}", e))?;
@@ -425,8 +480,7 @@ fn configure_system(config: &InstallConfig) -> Result<(), String> {
         } else {
             fixed
         };
-        fs::write(&passwd_path, &fixed)
-            .map_err(|e| format!("Failed to write passwd: {}", e))?;
+        fs::write(&passwd_path, &fixed).map_err(|e| format!("Failed to write passwd: {}", e))?;
     }
 
     // Auto-start niri session on tty1 after login (replaces greetd which has
@@ -488,14 +542,7 @@ fn setup_accounts(config: &InstallConfig) -> Result<(), String> {
     log::log(&format!("Creating user {}...", config.username));
     run_chroot(
         "useradd",
-        &[
-            "-m",
-            "-G",
-            USER_GROUPS,
-            "-s",
-            USER_SHELL,
-            &config.username,
-        ],
+        &["-m", "-G", USER_GROUPS, "-s", USER_SHELL, &config.username],
     )?;
 
     // Handle passwordless accounts
@@ -507,8 +554,9 @@ fn setup_accounts(config: &InstallConfig) -> Result<(), String> {
     }
 
     // Set all passwords in a SINGLE chpasswd invocation to avoid
-    // shadow file locking issues between separate calls.
-    let mut pw_data = String::new();
+    // shadow file locking issues between separate calls. Zeroizing clears the
+    // buffer even if a later step returns early.
+    let mut pw_data = Zeroizing::new(String::new());
     if let Some(ref pass) = config.root_password {
         pw_data.push_str(&format!("root:{}\n", pass));
     }
@@ -518,12 +566,14 @@ fn setup_accounts(config: &InstallConfig) -> Result<(), String> {
 
     if !pw_data.is_empty() {
         log::log("Setting passwords via single chpasswd call...");
-        run_chroot_stdin("chpasswd", &[], &pw_data)?;
+        run_chroot_stdin("chpasswd", &[], pw_data.as_str())?;
 
         // Verify each password was set
         for user in &["root", config.username.as_str()] {
             if is_shadow_locked(user) {
-                log::log(&format!("WARNING: chpasswd did not set hash for {user}, trying usermod fallback..."));
+                log::log(&format!(
+                    "WARNING: chpasswd did not set hash for {user}, trying usermod fallback..."
+                ));
                 let hash = generate_password_hash(user, config)?;
                 if !hash.is_empty() {
                     run_chroot("usermod", &["-p", &hash, user])?;
@@ -532,7 +582,9 @@ fn setup_accounts(config: &InstallConfig) -> Result<(), String> {
                     }
                     log::log(&format!("OK: password set for {user} via usermod fallback"));
                 } else {
-                    return Err(format!("Failed to set password for {user} — no hash generation method available"));
+                    return Err(format!(
+                        "Failed to set password for {user} — no hash generation method available"
+                    ));
                 }
             } else {
                 log::log(&format!("OK: password set for {user}"));
@@ -568,10 +620,7 @@ fn install_grub(config: &InstallConfig) -> Result<(), String> {
         let disk = config.disk.clone();
 
         // Try chroot grub-install first
-        let result = run_chroot(
-            "grub-install",
-            &["--target=i386-pc", &mods_arg, &disk],
-        );
+        let result = run_chroot("grub-install", &["--target=i386-pc", &mods_arg, &disk]);
 
         if result.is_err() {
             log::log("chroot grub-install failed, trying from live env...");
@@ -597,8 +646,7 @@ fn install_grub(config: &InstallConfig) -> Result<(), String> {
                 if Path::new(&check).exists() {
                     log::log(&format!("Copying GRUB modules from {}", dir));
                     let dest = format!("{}/boot/grub/i386-pc", TARGET_MNT);
-                    fs::create_dir_all(&dest)
-                        .map_err(|e| format!("mkdir {}: {}", dest, e))?;
+                    fs::create_dir_all(&dest).map_err(|e| format!("mkdir {}: {}", dest, e))?;
 
                     if let Ok(entries) = fs::read_dir(dir) {
                         for entry in entries.flatten() {
@@ -635,19 +683,9 @@ fn detect_kernel_version() -> Result<String, String> {
     Err("Could not detect kernel version (no vmlinuz-* in /boot)".to_string())
 }
 
-fn write_grub_cfg(config: &InstallConfig, kver: &str, root_uuid: &str) -> Result<(), String> {
-    log::log("Writing grub.cfg...");
-
-    // Use grub2 directory if it exists, otherwise grub
-    let grub_dir = if Path::new(&format!("{}/boot/grub2", TARGET_MNT)).is_dir() {
-        format!("{}/boot/grub2", TARGET_MNT)
-    } else {
-        format!("{}/boot/grub", TARGET_MNT)
-    };
-    fs::create_dir_all(&grub_dir).map_err(|e| format!("mkdir {}: {}", grub_dir, e))?;
-
-    let fs_type = config.fs_type.as_str();
-    let cfg = format!(
+fn render_grub_cfg(kver: &str, root_uuid: &str, fs_type: FsType) -> String {
+    let fs_type = fs_type.as_str();
+    format!(
         r#"set timeout=5
 set default=0
 
@@ -669,8 +707,21 @@ menuentry "Eclipse Linux (recovery)" {{
         kver = kver,
         root_uuid = root_uuid,
         fs_type = fs_type,
-    );
+    )
+}
 
+fn write_grub_cfg(config: &InstallConfig, kver: &str, root_uuid: &str) -> Result<(), String> {
+    log::log("Writing grub.cfg...");
+
+    // Use grub2 directory if it exists, otherwise grub
+    let grub_dir = if Path::new(&format!("{}/boot/grub2", TARGET_MNT)).is_dir() {
+        format!("{}/boot/grub2", TARGET_MNT)
+    } else {
+        format!("{}/boot/grub", TARGET_MNT)
+    };
+    fs::create_dir_all(&grub_dir).map_err(|e| format!("mkdir {}: {}", grub_dir, e))?;
+
+    let cfg = render_grub_cfg(kver, root_uuid, config.fs_type);
     let cfg_path = format!("{}/grub.cfg", grub_dir);
     fs::write(&cfg_path, &cfg).map_err(|e| format!("Failed to write grub.cfg: {}", e))?;
 
@@ -704,9 +755,7 @@ fn build_initramfs(kver: &str) -> Result<(), String> {
 
 fn build_initramfs_inner(kver: &str, staging: &str) -> Result<(), String> {
     log::log("initramfs: creating directory structure...");
-    for dir in &[
-        "sbin", "bin", "dev", "proc", "sys", "newroot", "etc", "lib",
-    ] {
+    for dir in &["sbin", "bin", "dev", "proc", "sys", "newroot", "etc", "lib"] {
         fs::create_dir_all(format!("{}/{}", staging, dir))
             .map_err(|e| format!("mkdir in staging: {}", e))?;
     }
@@ -742,11 +791,8 @@ fn build_initramfs_inner(kver: &str, staging: &str) -> Result<(), String> {
     if let Some(km) = kmod_src {
         let kmod_dst = format!("{}/bin/kmod", staging);
         fs::copy(&km, &kmod_dst).map_err(|e| format!("copy kmod: {}", e))?;
-        let _ = std::os::unix::fs::symlink("kmod", &format!("{}/bin/modprobe", staging));
-        let _ = std::os::unix::fs::symlink(
-            "../bin/modprobe",
-            &format!("{}/sbin/modprobe", staging),
-        );
+        let _ = std::os::unix::fs::symlink("kmod", format!("{}/bin/modprobe", staging));
+        let _ = std::os::unix::fs::symlink("../bin/modprobe", format!("{}/sbin/modprobe", staging));
 
         fs::create_dir_all(format!("{}/lib", staging)).ok();
         fs::create_dir_all(format!("{}/usr/lib64", staging)).ok();
@@ -787,19 +833,19 @@ fn build_initramfs_inner(kver: &str, staging: &str) -> Result<(), String> {
         }
     } else {
         log::log("initramfs: kmod not found, using busybox modprobe symlinks");
-        let _ = std::os::unix::fs::symlink("busybox", &format!("{}/bin/modprobe", staging));
-        let _ = std::os::unix::fs::symlink(
-            "../bin/modprobe",
-            &format!("{}/sbin/modprobe", staging),
-        );
+        let _ = std::os::unix::fs::symlink("busybox", format!("{}/bin/modprobe", staging));
+        let _ = std::os::unix::fs::symlink("../bin/modprobe", format!("{}/sbin/modprobe", staging));
     }
 
     if !kver.is_empty() {
         let mod_src = format!("{}/lib/modules/{}", TARGET_MNT, kver);
         if Path::new(&mod_src).is_dir() {
-            log::log(&format!("initramfs: copying kernel modules from {}...", mod_src));
+            log::log(&format!(
+                "initramfs: copying kernel modules from {}...",
+                mod_src
+            ));
             let mod_dst = format!("{}/lib/modules/{}", staging, kver);
-            fs::create_dir_all(&format!("{}/lib/modules", staging))
+            fs::create_dir_all(format!("{}/lib/modules", staging))
                 .map_err(|e| format!("mkdir modules: {}", e))?;
             run_cmd("cp", &["-a", &mod_src, &mod_dst])?;
             log::log("initramfs: kernel modules copied");
@@ -865,30 +911,32 @@ fn copy_glob_files_with_prefix(search_dir: &str, pattern: &str, staging: &str, t
                 if let Some(parent) = Path::new(&dest).parent() {
                     fs::create_dir_all(parent).ok();
                 }
-                let _ = run_cmd(
-                    "cp",
-                    &["-a", src.to_str().unwrap_or(""), &dest],
-                );
+                let _ = run_cmd("cp", &["-a", src.to_str().unwrap_or(""), &dest]);
             }
         }
     }
 }
 
 /// Check whether a user's shadow entry is still locked (!, !!, *, or empty).
-fn is_shadow_locked(user: &str) -> bool {
-    let shadow_path = format!("{}/etc/shadow", TARGET_MNT);
-    if let Ok(content) = fs::read_to_string(&shadow_path) {
-        let prefix = format!("{user}:");
-        if let Some(line) = content.lines().find(|l| l.starts_with(&prefix)) {
-            let hash = line.split(':').nth(1).unwrap_or("");
-            return hash.is_empty()
-                || hash == "!"
-                || hash == "!!"
-                || hash == "*"
-                || hash.starts_with("!$");
-        }
+fn is_shadow_locked_in(content: &str, user: &str) -> bool {
+    let prefix = format!("{user}:");
+    if let Some(line) = content.lines().find(|l| l.starts_with(&prefix)) {
+        let hash = line.split(':').nth(1).unwrap_or("");
+        return hash.is_empty()
+            || hash == "!"
+            || hash == "!!"
+            || hash == "*"
+            || hash.starts_with("!$");
     }
     true
+}
+
+fn is_shadow_locked(user: &str) -> bool {
+    let shadow_path = format!("{}/etc/shadow", TARGET_MNT);
+    match fs::read_to_string(&shadow_path) {
+        Ok(content) => is_shadow_locked_in(&content, user),
+        Err(_) => true,
+    }
 }
 
 /// Generate a SHA-512 password hash via openssl inside the chroot.
@@ -901,7 +949,8 @@ fn generate_password_hash(user: &str, config: &InstallConfig) -> Result<String, 
     if pass.is_empty() {
         return Ok(String::new());
     }
-    let result = run_chroot_stdin("openssl", &["passwd", "-6", "-stdin"], &format!("{pass}\n"));
+    let stdin_data = Zeroizing::new(format!("{pass}\n"));
+    let result = run_chroot_stdin("openssl", &["passwd", "-6", "-stdin"], stdin_data.as_str());
     if let Ok(output) = result {
         let hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if hash.starts_with("$6$") {
@@ -921,24 +970,86 @@ fn find_first_existing(candidates: &[&str]) -> Option<String> {
 // ---------------------------------------------------------------------------
 // Stage 11: Cleanup
 // ---------------------------------------------------------------------------
+fn unmount_path(path: &str) {
+    let output = Command::new("umount").arg(path).output();
+    let failed = match output {
+        Ok(out) => !out.status.success(),
+        Err(_) => true,
+    };
+    if failed {
+        // Lazy unmount keeps failed-install cleanup from leaving targets busy.
+        let _ = Command::new("umount").args(["-l", path]).output();
+    }
+}
+
 pub fn cleanup_mounts(config: &InstallConfig) {
     log::log("Cleanup...");
+    let _ = Command::new("sync").status();
     for dir in &["proc", "dev", "sys"] {
         let target = format!("{}/{}", TARGET_MNT, dir);
-        let _ = Command::new("umount").arg(&target).output();
+        unmount_path(&target);
     }
     if config.uefi {
         let efi = format!("{}/boot/efi", TARGET_MNT);
-        let _ = Command::new("umount").arg(&efi).output();
+        unmount_path(&efi);
     }
-    let _ = Command::new("umount").arg(TARGET_MNT).output();
+    unmount_path(TARGET_MNT);
 }
 
-/// Emergency cleanup (called from signal handler context) - unmounts everything.
+/// Emergency cleanup (called from the UI thread after a signal) - unmounts everything.
 pub fn emergency_cleanup() {
+    let _ = Command::new("sync").status();
     for dir in &["proc", "dev", "sys", "boot/efi"] {
         let target = format!("{}/{}", TARGET_MNT, dir);
-        let _ = Command::new("umount").arg(&target).output();
+        unmount_path(&target);
     }
-    let _ = Command::new("umount").arg(TARGET_MNT).output();
+    unmount_path(TARGET_MNT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sensitive_command_arguments_are_redacted() {
+        let rendered = format_command_for_log("usermod", &["-p", "$6$hashvalue", "alice"]);
+        assert!(rendered.contains("<redacted>"));
+        assert!(!rendered.contains("$6$hashvalue"));
+        assert!(rendered.contains("alice"));
+
+        let normal = format_command_for_log("mkfs.ext4", &["-q", "/dev/sda2"]);
+        assert_eq!(normal, "mkfs.ext4 -q /dev/sda2");
+    }
+
+    #[test]
+    fn shadow_lock_detection_matches_locked_and_hashed_entries() {
+        let locked = "root:!$6$abc:19000:0:99999:7:::\nalice:!:19000:0:99999:7:::\n";
+        assert!(is_shadow_locked_in(locked, "root"));
+        assert!(is_shadow_locked_in(locked, "alice"));
+        assert!(is_shadow_locked_in(locked, "missing"));
+
+        let hashed = "root:$6$salt$hash:19000:0:99999:7:::\nalice:*:19000:0:99999:7:::\n";
+        assert!(!is_shadow_locked_in(hashed, "root"));
+        assert!(is_shadow_locked_in(hashed, "alice"));
+    }
+
+    #[test]
+    fn fstab_includes_root_and_optional_efi() {
+        let root_only = render_fstab("root-uuid", None, FsType::Ext4);
+        assert!(root_only.contains("UUID=root-uuid    /         ext4"));
+        assert!(!root_only.contains("/boot/efi"));
+
+        let with_efi = render_fstab("root-uuid", Some("efi-uuid"), FsType::Btrfs);
+        assert!(with_efi.contains("UUID=root-uuid    /         btrfs"));
+        assert!(with_efi.contains("UUID=efi-uuid    /boot/efi vfat"));
+    }
+
+    #[test]
+    fn grub_cfg_keeps_dynamod_as_pid1_before_and_after_pivot() {
+        let cfg = render_grub_cfg("6.6.0-test", "root-uuid", FsType::Ext4);
+        assert_eq!(cfg.matches(" rdinit=/sbin/dynamod-init").count(), 3);
+        assert_eq!(cfg.matches(" init=/sbin/dynamod-init").count(), 3);
+        assert!(cfg.contains("root=UUID=root-uuid"));
+        assert!(cfg.contains("initrd /boot/initramfs-6.6.0-test.gz"));
+    }
 }

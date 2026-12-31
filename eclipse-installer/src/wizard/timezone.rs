@@ -8,7 +8,9 @@ use ratatui::widgets::{List, ListItem, ListState};
 use ratatui::Frame;
 
 use crate::config::TIMEZONE_REGIONS;
-use crate::ui::{base_layout, centered_fixed, content_block, draw_footer, draw_header, highlight_style};
+use crate::ui::{
+    base_layout, centered_fixed, content_block, draw_footer, draw_header, highlight_style,
+};
 
 use super::StepResult;
 
@@ -31,9 +33,7 @@ impl TimezoneScreen {
     pub fn new() -> Self {
         let regions: Vec<String> = TIMEZONE_REGIONS
             .iter()
-            .filter(|r| {
-                std::path::Path::new(&format!("/usr/share/zoneinfo/{}", r)).is_dir()
-            })
+            .filter(|r| std::path::Path::new(&format!("/usr/share/zoneinfo/{}", r)).is_dir())
             .map(|r| r.to_string())
             .collect();
 
@@ -97,8 +97,9 @@ impl TimezoneScreen {
                 let box_area = centered_fixed(50, 22, content);
 
                 if self.regions.is_empty() {
-                    let text = ratatui::widgets::Paragraph::new("No timezone regions found. Using UTC.")
-                        .block(content_block("Timezone Region"));
+                    let text =
+                        ratatui::widgets::Paragraph::new("No timezone regions found. Using UTC.")
+                            .block(content_block("Timezone Region"));
                     frame.render_widget(text, box_area);
                     return;
                 }
@@ -125,9 +126,8 @@ impl TimezoneScreen {
                 let box_area = centered_fixed(50, 22, content);
 
                 if self.cities.is_empty() {
-                    let text =
-                        ratatui::widgets::Paragraph::new("No cities found. Using UTC.")
-                            .block(content_block("Timezone"));
+                    let text = ratatui::widgets::Paragraph::new("No cities found. Using UTC.")
+                        .block(content_block("Timezone"));
                     frame.render_widget(text, box_area);
                     return;
                 }

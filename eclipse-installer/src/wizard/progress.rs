@@ -53,11 +53,7 @@ impl ProgressScreen {
         frame.render_widget(status, rows[1]);
 
         let gauge = Gauge::default()
-            .gauge_style(
-                Style::default()
-                    .fg(Color::Cyan)
-                    .bg(Color::DarkGray),
-            )
+            .gauge_style(Style::default().fg(Color::Cyan).bg(Color::DarkGray))
             .percent(self.percent)
             .label(format!("{}%", self.percent));
         frame.render_widget(gauge, rows[3]);

@@ -1,11 +1,16 @@
-.PHONY: all dynamod installer rootfs iso clean distclean test-qemu test-qemu-serial test-qemu-install test-qemu-disk test-qemu-disk-serial
+.PHONY: all dynamod dynamod-fetch installer rootfs iso clean distclean test-qemu test-qemu-serial test-qemu-install test-qemu-disk test-qemu-disk-serial test-qemu-smoke
 
-ECLIPSE_VERSION ?= 0.1.0
+ECLIPSE_VERSION ?= $(shell cat $(CURDIR)/VERSION)
+VOID_DATE       ?=
+VOID_SHA256     ?=
+ECLIPSE_ALLOW_SHELL_INSTALLER ?=
+ECLIPSE_STRIP_FIRMWARE ?=
 BUILD_DIR       := $(CURDIR)/build
 ROOTFS_DIR      := $(BUILD_DIR)/rootfs
 ISO_FILE        := $(BUILD_DIR)/eclipse-linux-$(ECLIPSE_VERSION).iso
 
 DYNAMOD_DIR     := $(CURDIR)/dynamod
+DYNAMOD_REF     ?= $(shell cat $(CURDIR)/.dynamod-rev)
 DYNAMOD_ZIG_OUT := $(DYNAMOD_DIR)/zig/zig-out/bin
 DYNAMOD_RUST_OUT := $(shell if [ -d "$(DYNAMOD_DIR)/rust/target/x86_64-unknown-linux-musl/release" ]; then \
 	echo "$(DYNAMOD_DIR)/rust/target/x86_64-unknown-linux-musl/release"; else \
@@ -13,10 +18,32 @@ DYNAMOD_RUST_OUT := $(shell if [ -d "$(DYNAMOD_DIR)/rust/target/x86_64-unknown-l
 
 all: iso
 
+# Fetch the pinned dynamod revision. Existing checkout: fetch and reset to the pin.
+dynamod-fetch:
+	@if [ -d "$(DYNAMOD_DIR)/.git" ]; then \
+		git -C "$(DYNAMOD_DIR)" fetch --depth 1 origin "$(DYNAMOD_REF)" && \
+		git -C "$(DYNAMOD_DIR)" checkout --detach "$(DYNAMOD_REF)"; \
+	else \
+		git init -q "$(DYNAMOD_DIR)" && \
+		git -C "$(DYNAMOD_DIR)" remote add origin https://github.com/sinisterMage/dynamod.git && \
+		git -C "$(DYNAMOD_DIR)" fetch --depth 1 origin "$(DYNAMOD_REF)" && \
+		git -C "$(DYNAMOD_DIR)" checkout --detach FETCH_HEAD; \
+	fi
+	@test "$$(git -C "$(DYNAMOD_DIR)" rev-parse HEAD)" = "$(DYNAMOD_REF)"
+
 # dynamod builds as the current user (needs zig + rustup configured for your user).
 # Do NOT run this target under sudo.
 dynamod:
-	cd $(DYNAMOD_DIR) && neomake run all
+	@if [ ! -d "$(DYNAMOD_DIR)/.git" ]; then \
+		echo "ERROR: $(DYNAMOD_DIR) is not a git checkout. Run 'make dynamod-fetch'."; exit 1; \
+	fi
+	@actual=$$(git -C "$(DYNAMOD_DIR)" rev-parse HEAD); \
+	if [ "$$actual" != "$(DYNAMOD_REF)" ]; then \
+		echo "ERROR: dynamod is at $$actual, expected pinned $(DYNAMOD_REF)."; \
+		echo "  Run 'make dynamod-fetch' to check out the pinned revision."; exit 1; \
+	fi
+	@echo "dynamod revision: $(DYNAMOD_REF)"
+	cd "$(DYNAMOD_DIR)" && neomake run all
 
 # GUI installer — builds as the current user.
 # Requires: rustup target add x86_64-unknown-linux-musl && sudo pacman -S musl
@@ -26,15 +53,22 @@ INSTALLER_BIN   := $(INSTALLER_DIR)/target/x86_64-unknown-linux-musl/release/ecl
 
 installer:
 	cargo build --manifest-path $(INSTALLER_DIR)/Cargo.toml \
-		--target x86_64-unknown-linux-musl --release
+		--target x86_64-unknown-linux-musl --release --locked
 
 # rootfs and iso require root for chroot/mount/losetup.
 # They invoke sudo internally so the top-level `make` can run unprivileged.
-rootfs: dynamod
-	sudo scripts/build-rootfs.sh $(BUILD_DIR)
+# rootfs depends on installer so a clean tree cannot silently ship the old shell installer.
+rootfs: dynamod installer
+	sudo env ECLIPSE_VERSION="$(ECLIPSE_VERSION)" \
+		VOID_DATE="$(VOID_DATE)" \
+		VOID_SHA256="$(VOID_SHA256)" \
+		ECLIPSE_STRIP_FIRMWARE="$(ECLIPSE_STRIP_FIRMWARE)" \
+		ECLIPSE_ALLOW_SHELL_INSTALLER="$(ECLIPSE_ALLOW_SHELL_INSTALLER)" \
+		scripts/build-rootfs.sh $(BUILD_DIR)
 
 iso: rootfs
-	sudo scripts/build-iso.sh $(BUILD_DIR)
+	sudo env ECLIPSE_VERSION="$(ECLIPSE_VERSION)" \
+		scripts/build-iso.sh $(BUILD_DIR)
 
 test-qemu:
 	@[ -f $(ISO_FILE) ] || { echo "ERROR: $(ISO_FILE) not found. Run 'make iso' first."; exit 1; }
@@ -73,6 +107,12 @@ test-qemu-serial:
 		-smp 2 \
 		-nographic \
 		-no-reboot
+
+# Bounded, headless smoke test: boots the ISO, logs in on the serial console,
+# runs `dynamodctl tree`, and fails on timeout or missing services.
+test-qemu-smoke:
+	@[ -f $(ISO_FILE) ] || { echo "ERROR: $(ISO_FILE) not found. Run 'make iso' first."; exit 1; }
+	@scripts/test-qemu-smoke.sh "$(ISO_FILE)"
 
 test-qemu-install:
 	@[ -f $(ISO_FILE) ] || { echo "ERROR: $(ISO_FILE) not found. Run 'make iso' first."; exit 1; }
