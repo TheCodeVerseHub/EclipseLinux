@@ -5,6 +5,7 @@
 # pinned in .dynamod-rev. The directory is .gitignored upstream and not
 # vendored.
 #
+
 # Build:
 #   make dynamod-fetch
 #   docker build -t eclipse-linux .

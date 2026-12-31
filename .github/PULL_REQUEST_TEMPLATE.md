@@ -14,6 +14,7 @@ not run. Use disposable QEMU disks only; never run installer or partitioning
 tests against a host disk.
 
 - [ ] Shell scripts checked: `shellcheck scripts/build-rootfs.sh scripts/build-iso.sh scripts/test-qemu-smoke.sh scripts/eclipse-install scripts/eclipse-niri-session`
+- [ ] Triage automation checked (if changed): `node --test .github/scripts/issue-triage.test.mjs`
 - [ ] Installer checked (if changed): `cd eclipse-installer && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked`
 - [ ] Build succeeded (if changed): `make iso` (requires pinned `dynamod/` and host tools)
 - [ ] QEMU boot/install smoke checked (if changed): `make test-qemu-smoke` or a manual QEMU test on a disposable image

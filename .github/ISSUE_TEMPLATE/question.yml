@@ -1,0 +1,65 @@
+name: "Question"
+description: "Ask a question about setup, usage, build, or boot behavior"
+title: "question: <short summary>"
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have a question? Ask it here. For build or boot problems, include the
+        exact command and relevant logs. Do not include secrets or private data.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What would you like to know?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What are you trying to do, and what have you tried?
+      placeholder: |
+        - Goal:
+        - Commands run:
+        - What happened:
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / screenshots (optional)
+      description: Paste relevant output with secrets removed.
+      render: shell
+
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: ISO version, git commit SHA, or release tag. See `/etc/eclipse-build-info` if available.
+      placeholder: "vX.Y.Z or abcdef1"
+
+  - type: dropdown
+    id: ai-assistance
+    attributes:
+      label: AI assistance disclosure
+      description: Follow AI_POLICY.md. Disclose substantive help in the description.
+      options:
+        - "No substantive AI assistance"
+        - "Substantive AI assistance used (disclosed in description)"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and docs before asking.
+          required: true
+        - label: I removed secrets and private data from the report.
+          required: true

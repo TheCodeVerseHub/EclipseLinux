@@ -12,6 +12,7 @@ before starting.
 
 This repository primarily owns:
 
+
 - ISO/rootfs build scripts (`scripts/`)
 - Live boot + branding config (`config/`, including `config/skel/` desktop dotfiles)
 - The Rust TUI installer (`eclipse-installer/`); `scripts/eclipse-install` is an explicit legacy fallback only

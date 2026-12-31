@@ -19,6 +19,7 @@ Eclipse is, in large part, a distribution built to run dynamod on real hardware:
 - [docs/TESTING.md](docs/TESTING.md) — CI checks, unit tests, and bounded QEMU smoke tests
 - [docs/RELEASING.md](docs/RELEASING.md) — versioning, release workflow, and signing
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common build, boot, and installer failures
+- [docs/AUTOMATION.md](docs/AUTOMATION.md) — issue labels, triage automation, and Project #6 sync
 - [ROADMAP.md](ROADMAP.md) — gap inventory and M1–M7 milestones
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contribution workflow and where changes belong
 
@@ -45,7 +46,7 @@ Organization-wide policies:
 - `scripts/eclipse-niri-session` — starts niri with a session D-Bus and seatd backend
 - `scripts/test-qemu-smoke.sh` — bounded headless QEMU boot smoke test
 - `config/` — templates for branding (`os-release.in`, `motd.in`, `issue.in`) and boot config (`grub-live.cfg`), plus `config/skel/` desktop dotfiles
-- `docs/` — development, testing, release, and troubleshooting notes
+- `docs/` — development, testing, release, triage automation, and troubleshooting notes
 - `.github/issue-drafts/` — actionable drafts for unresolved roadmap gaps
 - `dynamod/` — **not tracked here.** The init system source, checked out locally at the revision in `.dynamod-rev` (see [Prerequisites](#source-dependency-dynamod))
 

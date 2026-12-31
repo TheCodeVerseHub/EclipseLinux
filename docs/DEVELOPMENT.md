@@ -114,6 +114,7 @@ installs `musl-tools` and the musl target.
   capabilities. Mark unknowns as unconfirmed.
 - Follow the organization
   [triage guide](https://github.com/TheCodeVerseHub/.github/blob/main/TRIAGE_GUIDE.md),
-  existing repository labels, and Project #6.
+  existing repository labels, and Project #6. See [docs/AUTOMATION.md](AUTOMATION.md)
+  for the triage script, labels, and workflow.
 - Use [docs/TESTING.md](TESTING.md) for test commands and
   [docs/TROUBLESHOOTING.md](TROUBLESHOOTING.md) for common failures.

@@ -1,0 +1,93 @@
+name: "Good first issue"
+description: "Create a small, beginner-friendly task for a new contributor"
+title: "good first issue: <short summary>"
+labels: ["good first issue"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for a small, well-scoped task that a new contributor
+        can complete in one pull request. Check
+        [.github/issue-drafts/](https://github.com/TheCodeVerseHub/EclipseLinux/tree/main/.github/issue-drafts)
+        and [ROADMAP.md](https://github.com/TheCodeVerseHub/EclipseLinux/blob/main/ROADMAP.md)
+        for existing ideas.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One or two sentences describing what needs to be done.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why is this needed? Link related issues, PRs, or docs.
+      placeholder: |
+        - Related issue(s): #
+        - Relevant docs or roadmap gap:
+    validations:
+      required: false
+
+  - type: textarea
+    id: suggested-approach
+    attributes:
+      label: Suggested approach
+      description: A simple step-by-step approach a new contributor can follow.
+      placeholder: |
+        1. Locate ...
+        2. Update ...
+        3. Test ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: What must be true for this issue to be considered done?
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: files-to-look-at
+    attributes:
+      label: Files / areas to look at
+      description: Point to where the change likely needs to happen.
+      placeholder: |
+        - scripts/...
+        - eclipse-installer/...
+        - config/...
+        - docs/...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: ai-assistance
+    attributes:
+      label: AI assistance disclosure
+      description: Follow AI_POLICY.md. Disclose substantive help in the description.
+      options:
+        - "No substantive AI assistance"
+        - "Substantive AI assistance used (disclosed in description)"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: readiness
+    attributes:
+      label: Checklist
+      options:
+        - label: The scope is small enough for a first contribution.
+          required: true
+        - label: Acceptance criteria are clear and testable.
+          required: true
+        - label: Relevant pointers and links are included.
+          required: false
+        - label: I searched for existing issues and didn't find a duplicate.
+          required: true

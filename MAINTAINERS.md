@@ -40,9 +40,10 @@ commitment from a team or `CODEOWNERS` entry.
   check AI disclosure and verification, and keep tests and docs current.
 - Maintainers triage issues using the organization
   [triage guide](https://github.com/TheCodeVerseHub/.github/blob/main/TRIAGE_GUIDE.md)
-  and the repository's existing labels. Work for the roadmap is tracked on
-  [Project #6](https://github.com/orgs/TheCodeVerseHub/projects/6); this
-  repository does not create another board.
+  and the repository's labels. The triage workflow and Project #6 sync are
+  documented in [docs/AUTOMATION.md](docs/AUTOMATION.md). Work for the roadmap
+  is tracked on [Project #6](https://github.com/orgs/TheCodeVerseHub/projects/6);
+  this repository does not create another board.
 - Release and security work follows the organization maintainer guide and
   [docs/RELEASING.md](docs/RELEASING.md). Security reports go through GitHub
   private vulnerability reporting as described in [SECURITY.md](SECURITY.md).

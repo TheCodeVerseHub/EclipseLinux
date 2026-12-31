@@ -12,13 +12,18 @@ Pull request CI is defined in [.github/workflows/ci.yml](../.github/workflows/ci
    `scripts/eclipse-niri-session`.
 2. **Rust formatting, Clippy, and unit tests** in `eclipse-installer/` with
    warnings denied.
-3. **Bounded QEMU smoke job**: fetches pinned dynamod, builds the ISO with
+3. **Triage automation tests**: runs `node --test
+   .github/scripts/issue-triage.test.mjs` for the issue and Project #6 sync
+   script.
+4. **Bounded QEMU smoke job**: fetches pinned dynamod, builds the ISO with
    `make iso`, and runs `scripts/test-qemu-smoke.sh` with a job timeout and an
    internal serial-console timeout.
 
 Run the same local checks:
 
 ```sh
+node --test .github/scripts/issue-triage.test.mjs
+
 shellcheck \
   scripts/build-rootfs.sh \
   scripts/build-iso.sh \

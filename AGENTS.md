@@ -51,6 +51,9 @@ as well.
   `cargo test` from `eclipse-installer/`.
 - When changing scripts, run ShellCheck on all scripts listed in the PR
   template.
+- When changing triage automation, run
+  `node --test .github/scripts/issue-triage.test.mjs`. See
+  [docs/AUTOMATION.md](docs/AUTOMATION.md).
 - Follow the existing label spellings and triage conventions when drafting
   issues. Check the repository labels before adding new ones; see
   [standards/labels.yml](https://github.com/TheCodeVerseHub/.github/blob/main/standards/labels.yml).

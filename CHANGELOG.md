@@ -28,6 +28,9 @@ earlier release history; see GitHub Releases and tags for published artifacts.
 - Documentation: `AGENTS.md`, `AI_POLICY.md`, `ARCHITECTURE.md`,
   `MAINTAINERS.md`, `docs/DEVELOPMENT.md`, `docs/TESTING.md`,
   `docs/RELEASING.md`, and `docs/TROUBLESHOOTING.md`.
+- Issue triage automation from CodeVerse Hub: `.github/scripts/issue-triage.mjs`,
+  its unit tests, `.github/workflows/issue-triage.yml`, triage labels, and
+  Project #6 status sync documented in `docs/AUTOMATION.md`.
 - Issue drafts and contributor opportunities under `.github/issue-drafts/`.
 
 ### Changed

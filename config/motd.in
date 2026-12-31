@@ -7,4 +7,3 @@
     eclipse-niri-session
   (Uses niri --session + session D-Bus; not plain `niri`.)
   Manual fallback: dbus-run-session niri --session
-

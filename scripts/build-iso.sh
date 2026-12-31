@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build an Eclipse Linux hybrid ISO (BIOS + UEFI) from a populated rootfs.
 #
+#
 # Takes the rootfs directory produced by build-rootfs.sh, extracts the
 # kernel, builds a minimal initramfs, packs rootfs into squashfs, and
 # assembles a bootable ISO with GRUB for both BIOS and UEFI boot.

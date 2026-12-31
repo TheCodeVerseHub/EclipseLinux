@@ -8,14 +8,15 @@ are repository files, not live issues. Maintainers decide when to file them.
 - Follow the organization
   [triage guide](https://github.com/TheCodeVerseHub/.github/blob/main/TRIAGE_GUIDE.md)
   and [label catalog](https://github.com/TheCodeVerseHub/.github/blob/main/standards/labels.yml).
-- Drafts use labels that exist in this repository today: `bug`,
-  `enhancement`, `documentation`, `good first issue`, `help wanted`, `rust`,
-  `docker`, `github_actions`, and `dependencies`.
-- The repository currently has no `needs-triage` label and no `Priority:*`
-  labels, and GitHub milestones returned no entries when checked on
-  2026-12-31. Each draft names its roadmap milestone (`M1`–`M7`) and a suggested
-  priority so maintainers can create/apply the matching labels and milestones
-  before filing.
+- Drafts use labels that exist in this repository: `bug`,
+  `enhancement`, `documentation`, `good first issue`, `help wanted`,
+  `Feature`, `Refactor`, `Priority: *`, `Status: *`, `rust`, `docker`,
+  `github_actions`, and `dependencies`. See
+  [docs/AUTOMATION.md](../../docs/AUTOMATION.md) for the triage labels and
+  workflow.
+- GitHub milestones returned no entries when checked on 2026-12-31. Each draft
+  names its roadmap milestone (`M1`–`M7`) and a suggested priority so
+  maintainers can apply the matching labels and milestone before filing.
 - Track roadmap work on the existing
   [Project #6](https://github.com/orgs/TheCodeVerseHub/projects/6) board. Do not
   create another board or reconfigure the GitHub App.
