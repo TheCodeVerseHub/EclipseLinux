@@ -4,7 +4,6 @@ Eclipse Linux follows the [CodeVerse Hub AI assistance policy](https://github.co
 This page summarizes how it applies to this repository. The organization policy
 takes precedence if the two differ.
 
-
 ## Disclosure
 
 - Disclose substantive AI assistance in pull requests, issues, and proposal

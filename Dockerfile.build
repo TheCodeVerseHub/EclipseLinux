@@ -13,7 +13,6 @@
 #       -v "$(pwd)":/src -w /src \
 #       eclipse-linux-build \
 #       make iso
-
 #
 #   # The --privileged flag is required: scripts/build-rootfs.sh runs
 #   # chroot + bind-mounts /proc, /sys, /dev inside the container, and

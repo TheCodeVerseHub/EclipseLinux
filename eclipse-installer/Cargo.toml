@@ -8,7 +8,6 @@ description = "Eclipse Linux TUI installer"
 name = "eclipse-installer"
 path = "src/main.rs"
 
-
 [dependencies]
 ratatui = "0.30"
 crossterm = "0.28"

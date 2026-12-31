@@ -22,7 +22,6 @@ let
   neomakeSrc = pkgs.fetchFromGitHub {
     owner = "sinisterMage";
     repo = "neomake";
-
     rev = neomakeRev;
     hash = "sha256-qXEBu7hWwA4+ugNb02nlFEjXIaC0TNMA02UuQU1zfho=";
   };

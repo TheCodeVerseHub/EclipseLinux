@@ -8,7 +8,6 @@ what the tree does today.
 
 ## Repository components
 
-
 | Path | Role |
 |------|------|
 | `Makefile` | Main entrypoints: `dynamod-fetch`, `dynamod`, `installer`, `rootfs`, `iso`, QEMU targets |

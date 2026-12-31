@@ -20,7 +20,6 @@ Security fixes are typically applied to the latest `main` branch and the most re
 
 ## Current security baseline
 
-
 - The system D-Bus policy is default-deny; wildcard `own`, `send_destination`,
   and `eavesdrop` rules must not be restored. Per-interface rules come from
   `/usr/share/dbus-1/system.d/`.

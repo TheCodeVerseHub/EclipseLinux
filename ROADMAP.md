@@ -16,7 +16,6 @@ Eclipse currently does one thing well: it produces a bootable hybrid ISO that ru
 
 ---
 
-
 ## Gap inventory
 
 ### Build integrity
