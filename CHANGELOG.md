@@ -27,7 +27,7 @@ earlier release history; see GitHub Releases and tags for published artifacts.
   timeout-bounded boot check using `dynamodctl tree`.
 - Documentation: `AGENTS.md`, `AI_POLICY.md`, `ARCHITECTURE.md`,
   `MAINTAINERS.md`, `docs/DEVELOPMENT.md`, `docs/TESTING.md`,
-  `docs/RELEASING.md`, `docs/TROUBLESHOOTING.md`, and `docs/GSOC-2027.md`.
+  `docs/RELEASING.md`, and `docs/TROUBLESHOOTING.md`.
 - Issue drafts and contributor opportunities under `.github/issue-drafts/`.
 
 ### Changed

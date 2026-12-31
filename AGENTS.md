@@ -41,8 +41,7 @@ as well.
 - Do not implement major roadmap features (encryption, dual boot, package
   repositories, ARM support, and similar) in routine fixes; keep them as
   contributor opportunities described in
-  [.github/issue-drafts/](.github/issue-drafts/) and
-  [docs/GSOC-2027.md](docs/GSOC-2027.md).
+  [.github/issue-drafts/](.github/issue-drafts/).
 - Keep versions single-sourced: `VERSION`, `.dynamod-rev`, `.neomake-rev`, and
   `config/checksums.sha256`. Update the manifest and docs when changing pins.
 - Keep external downloads verified. Do not remove checksum checks or the

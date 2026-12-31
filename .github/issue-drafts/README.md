@@ -37,5 +37,4 @@ are repository files, not live issues. Maintainers decide when to file them.
 | [M7-reach.md](M7-reach.md) | P3, M7.2, M7.4 |
 | [governance.md](governance.md) | P1 |
 
-Beginner-friendly tasks and GSoC 2027 ideas are in
-[docs/GSOC-2027.md](../../docs/GSOC-2027.md).
+Beginner-friendly drafts are marked with the `good first issue` label.

@@ -19,7 +19,6 @@ Eclipse is, in large part, a distribution built to run dynamod on real hardware:
 - [docs/TESTING.md](docs/TESTING.md) — CI checks, unit tests, and bounded QEMU smoke tests
 - [docs/RELEASING.md](docs/RELEASING.md) — versioning, release workflow, and signing
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common build, boot, and installer failures
-- [docs/GSOC-2027.md](docs/GSOC-2027.md) — beginner tasks and GSoC 2027 ideas (mentors/program status unconfirmed)
 - [ROADMAP.md](ROADMAP.md) — gap inventory and M1–M7 milestones
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contribution workflow and where changes belong
 
@@ -46,7 +45,7 @@ Organization-wide policies:
 - `scripts/eclipse-niri-session` — starts niri with a session D-Bus and seatd backend
 - `scripts/test-qemu-smoke.sh` — bounded headless QEMU boot smoke test
 - `config/` — templates for branding (`os-release.in`, `motd.in`, `issue.in`) and boot config (`grub-live.cfg`), plus `config/skel/` desktop dotfiles
-- `docs/` — development, testing, release, troubleshooting, and GSoC notes
+- `docs/` — development, testing, release, and troubleshooting notes
 - `.github/issue-drafts/` — actionable drafts for unresolved roadmap gaps
 - `dynamod/` — **not tracked here.** The init system source, checked out locally at the revision in `.dynamod-rev` (see [Prerequisites](#source-dependency-dynamod))
 
@@ -274,7 +273,7 @@ ECLIPSE_ALLOW_SHELL_INSTALLER=1 make rootfs  # explicit legacy fallback
 - `scripts/build-rootfs.sh` strips most locales and all man/info pages to shrink the live ISO. Firmware is kept by default; set `ECLIPSE_STRIP_FIRMWARE=1` to remove it, which will break Wi‑Fi and many GPUs.
 - The live environment has an **empty root password** by design. Don't leave a live session exposed on an untrusted network.
 - The Rust installer writes a mode `0600` log at `/tmp/eclipse-install.log`, redacts sensitive command output, and cleans up mounts on failure.
-- Known limitations include Secure Boot support, desktop audio startup, package repositories, encryption, dual boot, and ARM support; see [ROADMAP.md](ROADMAP.md), [docs/GSOC-2027.md](docs/GSOC-2027.md), and [.github/issue-drafts/](.github/issue-drafts/).
+- Known limitations include Secure Boot support, desktop audio startup, package repositories, encryption, dual boot, and ARM support; see [ROADMAP.md](ROADMAP.md) and [.github/issue-drafts/](.github/issue-drafts/).
 
 ## License
 
